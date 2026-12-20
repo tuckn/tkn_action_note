@@ -135,6 +135,9 @@ class CliTests(unittest.TestCase):
             "folder_pattern: 'yyyy//MM'",
             "folder_pattern: 'year'",
             "folder_pattern: ''",
+            "folder_pattern: \"'aux'/yyyy\"",
+            "file_name_prefix: ''",
+            "file_name_prefix: \"'NUL.'\"",
         ):
             self.user.write_bytes((SCHEMA + bad).encode())
             self.assertIn(str(self.user), self.cli("find", "--dir", ".", code=2)["errors"][0])
@@ -177,6 +180,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(Path(direct["path"]).parent.name, "direct")
         self.assertTrue(Path(direct["path"]).name.startswith("20261209T080506+0900_"))
         self.assertIn("--file-name-prefix", self.cli(*NEW, "--file-name-prefix", "Date ", code=2)["errors"][0])
+        self.assertIn("--file-name-prefix", self.cli(*NEW, "--file-name-prefix", "", code=2)["errors"][0])
         self.local.parent.mkdir(parents=True)
         self.local.write_bytes(b'schema_version: "1.1.0"\nfolder_pattern:\nfile_name_prefix:\n')
         where = self.cli("where")

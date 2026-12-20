@@ -12,6 +12,7 @@ from .create_note import (
     DEFAULT_FILE_NAME_PREFIX,
     UNSAFE_CHARS,
     format_date_pattern,
+    is_reserved_name,
     name_prefix,
     write_new,
 )
@@ -74,8 +75,10 @@ def validate(text: str) -> tuple[str, dict]:
         elif name == "file_name_prefix":
             if tag == "null":
                 values[name] = DEFAULT_FILE_NAME_PREFIX
-            elif tag == "str" and not re.search(r"[\0\r\n]", value):
-                name_prefix(value, SAMPLE_TIME)  # ValueError when it cannot start a file name
+            elif tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
+                # ValueError when it cannot start a file name
+                if is_reserved_name(name_prefix(value, SAMPLE_TIME) + "title.md"):
+                    raise ValueError(f"file_name_prefix {value!r} は、Windowsの予約された名前になります")
                 values[name] = value
             else:
                 raise ValueError("file_name_prefix は日付の形の文字列にしてください（例: \"yyyyMMdd \"）")
@@ -100,7 +103,7 @@ def subfolder(pattern: str, moment: datetime) -> Path:
     """The folders under actions_dir that folder_pattern names for moment, e.g. yyyy/MM -> 2026/12."""
     names = [format_date_pattern(part, moment) for part in pattern.split("/")]
     for name in names:
-        if not name or name in (".", "..") or UNSAFE_CHARS.search(name) or name != name.strip(" ."):
+        if not name or name in (".", "..") or UNSAFE_CHARS.search(name) or name != name.strip(" .") or is_reserved_name(name):
             raise ValueError(f"folder_pattern {pattern!r} は、フォルダの名前にできません: {name!r}")
     return Path(*names)
 

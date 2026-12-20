@@ -68,6 +68,7 @@ OFFSET = re.compile(r"[+-](\d{2}):(\d{2})$")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 LEADING_DATE = re.compile(r"^\d{8}\b")
 DEFAULT_FILE_NAME_PREFIX = "yyyyMMdd "
+RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
 DATE_TOKEN = re.compile(r"'[^']*'|yyyy|MM|dd|HH|mm|ss|Z|.", re.DOTALL)
 PATH_LIKE = re.compile(r"[\\/:]")
 
@@ -136,8 +137,15 @@ def format_date_pattern(pattern: str, moment: datetime) -> str:
     return "".join(out)
 
 
+def is_reserved_name(name: str) -> bool:
+    """True for a name Windows keeps for a device (NUL, aux.txt, COM1.md ...), whatever the case."""
+    return name.split(".")[0].strip().upper() in RESERVED_NAMES
+
+
 def name_prefix(pattern: str, created: datetime) -> str:
     """The start of a file name from --file-name-prefix. Raises ValueError when it cannot be one."""
+    if not pattern.strip():
+        raise ValueError("it is empty; leave it out to use the default")
     prefix = format_date_pattern(pattern, created)
     if UNSAFE_CHARS.search(prefix) or prefix != prefix.lstrip():
         raise ValueError(f"{pattern!r} gives {prefix!r}, which cannot start a file name")
@@ -146,7 +154,10 @@ def name_prefix(pattern: str, created: datetime) -> str:
 
 def file_name(created: datetime, title: str, prefix: str = DEFAULT_FILE_NAME_PREFIX) -> str:
     safe = UNSAFE_CHARS.sub("_", title).strip().rstrip(". ")
-    return f"{name_prefix(prefix, created)}{safe}.md"
+    name = f"{name_prefix(prefix, created)}{safe}.md"
+    if is_reserved_name(name):
+        raise ValueError(f"{name!r} is a name Windows keeps for a device")
+    return name
 
 
 def render_frontmatter(fields: dict) -> str:
@@ -259,7 +270,8 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
     path = None
     if created and title:
         try:
-            name = file_name(created, title, getattr(args, "file_name_prefix", None) or DEFAULT_FILE_NAME_PREFIX)
+            prefix = getattr(args, "file_name_prefix", None)
+            name = file_name(created, title, DEFAULT_FILE_NAME_PREFIX if prefix is None else prefix)
         except ValueError as exc:
             errors.append(f"--file-name-prefix: {exc}")
         else:

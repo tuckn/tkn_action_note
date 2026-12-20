@@ -47,7 +47,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 | `Log` に行を足す | `tkn-action-note log "<パス>" --note-id <noteId> --kind DONE --actor "<AI名>" --text "<結論>" --basis "<根拠>"`（`--kind` は `DECIDED`・`DONE`・`CHECKED`。`--date` で日付を指定できる） |
 | 現在地を直す | `tkn-action-note set "<パス>" --note-id <noteId> --next-by user --next-step "<求めること>"`（未設定にするときは、値を空文字にする） |
 | `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（変えた場所の記録の行も、同じ書き込みで足される） |
-| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う） |
+| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所の指示書がファイル名の形やフォルダの分け方を決めているときは、設定より指示書を優先し、`--dir` と `--file-name-prefix` で渡す） |
 
 ## 探して読む
 
@@ -94,7 +94,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 | `--title` | なし（必須） | Actionの題（日付なし）。ファイル名は `<作った日> <題>.md` になる（`--file-name-prefix` で変えられる） |
 | `--body` | 本文のひな形（`templates/body.md`） | 本文のMarkdown |
 | `--created` | 今の時刻 | `created`・`updated` の日時（`2026-12-09T08:00:00+09:00` の形） |
-| `--file-name-prefix` | `"yyyyMMdd "` | ファイル名の、題の前の部分。置き場所のフォルダが、別の形のファイル名を決めているときに渡す。日付の形は、`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`（時差。`+0900`）と `T`。例：`"yyyyMMddTHHmmssZ_"` は `20261209T080000+0900_<題>.md`。CLIは、設定の `file_name_prefix` を自分で使うので、渡さなくてよい |
+| `--file-name-prefix` | `"yyyyMMdd "` | ファイル名の、題の前の部分。置き場所のフォルダが、別の形のファイル名を決めているときに渡す。日付の形は、`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`（時差。`+0900`）と `T`。例：`"yyyyMMddTHHmmssZ_"` は `20261209T080000+0900_<題>.md`。CLIは、省くと設定の `file_name_prefix` を使う。置き場所の指示書が、設定と違う形を決めているときは、CLIにも渡す |
 | `--write` | なし（dry-run） | ノートを書く |
 | `--report` | なし | 結果のJSONを書くファイル（まだないもの） |
 
@@ -108,7 +108,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
   - `repositories` にパスやURLがある。
   - 題が日付で始まる。
   - 本文にFrontmatterか `# タイトル` がある。
-  - `--file-name-prefix` に、日付の形にない英字（引用符なし）か、ファイル名に使えない文字がある。
+  - `--file-name-prefix` が空か、日付の形にない英字（引用符なし）・ファイル名に使えない文字がある。できるファイル名が、Windowsの予約された名前（`NUL`・`AUX`・`COM1` など）になる。
   - `--created`・`started`・`dueDate` が、決まった形でないか、実在しない日付・時差（`+09:60` など）である。
   - `--meta`・`--body` のファイルを読めない（UTF-8でない、`--meta` がJSONでない）。
   - ファイル名が200 bytesを超える。同じファイルがある。`--report` が、既にあるファイルか、作るノート自身である。
