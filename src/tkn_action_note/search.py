@@ -106,7 +106,12 @@ def find_everywhere(settings: Settings, **filters) -> dict:
     if not folders:
         settings.directory()  # raises with how to set a place
     seen = set()
-    direct, indirect, skipped, unsearched = [], [], [], []
+    direct, indirect, skipped = [], [], []
+    unsearched = [
+        {"place": name, "root": None, "reason": "actions_dir が未設定です"}
+        for name, items in settings.places.items()
+        if items["actions_dir"] is None
+    ]
     for folder, place in folders.items():
         try:
             found = matching(folder, **filters)
@@ -116,7 +121,10 @@ def find_everywhere(settings: Settings, **filters) -> dict:
             continue
         for rows, kept in zip(found, (direct, indirect, skipped), strict=True):
             for row in rows:
-                actual = Path(row["path"]).resolve()
+                try:
+                    actual = Path(row["path"]).resolve()
+                except (OSError, RuntimeError):  # a link that loops: keep the path as it is
+                    actual = Path(row["path"]).absolute()
                 if actual in seen:
                     continue
                 seen.add(actual)
