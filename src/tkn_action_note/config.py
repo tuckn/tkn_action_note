@@ -72,8 +72,9 @@ def place_value(name: str, node: yaml.Node):
     if name == "language":
         if tag == "null":
             return None
-        if tag == "str" and LANGUAGE.fullmatch(value):
-            return value
+        # YAML reads a bare "no" (Norwegian) as false: take the word as it is written.
+        if (tag == "str" and LANGUAGE.fullmatch(value)) or (tag == "bool" and value.lower() == "no"):
+            return value.lower() if tag == "bool" else value
         raise ValueError("language は空欄か、言語の符号にしてください（例: ja、en、pt-BR）")
     if name == "file_name_prefix":
         if tag == "null":

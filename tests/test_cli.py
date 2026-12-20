@@ -307,6 +307,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual((english["language"], english["sources"]["language"]),
                          ("en", "workspace:places.project-x"))
         self.assertEqual(english["places"]["notes"]["language"], "ja")
+        norwegian = self.root / "no.yaml"
+        norwegian.write_bytes(b'schema_version: "1.4.0"\nlanguage: no\n')
+        self.assertEqual(self.cli("--config", norwegian, "where")["language"], "no")
 
         # A name that is not there: nothing is guessed.
         error = self.cli("where", "--place", "nowhere", code=2)["errors"][0]
