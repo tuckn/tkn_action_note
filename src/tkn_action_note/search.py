@@ -99,23 +99,30 @@ def find_everywhere(settings: Settings, **filters) -> dict:
 
     A file reached through two places (the same folder written in two ways, or one folder
     inside another) is listed once, under the first of them. Notes that name the repository
-    come before notes that only have it in the title, whatever place they are in.
+    come before notes that only have it in the title, whatever place they are in. "root" is
+    the folder a note was found under, and "unsearched" lists the folders that could not be read.
     """
     folders = settings.every_directory()
     if not folders:
         settings.directory()  # raises with how to set a place
     seen = set()
-    direct, indirect, skipped = [], [], []
+    direct, indirect, skipped, unsearched = [], [], [], []
     for folder, place in folders.items():
-        for rows, kept in zip(matching(folder, **filters), (direct, indirect, skipped), strict=True):
+        try:
+            found = matching(folder, **filters)
+        except OSError as exc:
+            # A place whose folder is not there yet (no Action made in it) does not hide the rest.
+            unsearched.append({"place": place, "root": str(folder), "reason": str(exc)})
+            continue
+        for rows, kept in zip(found, (direct, indirect, skipped), strict=True):
             for row in rows:
                 actual = Path(row["path"]).resolve()
                 if actual in seen:
                     continue
                 seen.add(actual)
-                kept.append(row if kept is skipped else {**row, "place": place})
+                kept.append(row if kept is skipped else {**row, "place": place, "root": str(folder)})
     notes = direct + indirect
-    return {"count": len(notes), "notes": notes, "skipped": skipped}
+    return {"count": len(notes), "notes": notes, "skipped": skipped, "unsearched": unsearched}
 
 
 def locate(settings: Settings, path: str | None, note_id: UUID | None) -> Note:
