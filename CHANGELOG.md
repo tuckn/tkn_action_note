@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- 本人が確かめる差分の基準（Actionが最後に `reviewStatus: accepted` だったcommit）を探すコマンドを直した（`references/records.md`。本人の決定）。
+  - 前のコマンド（`-G"^reviewStatus: accepted"`）は、スクリプトが書く二重引用符付きの値（`reviewStatus: "accepted"`）に合わず、基準を見つけられなかった。`-G"^reviewStatus: .?accepted"` にした。
+  - `--follow` と `--name-only` を足し、本人がファイル名を変えた・移した前のcommitと、その時点のパスも分かるようにした。名前が変わっているときの比べ方（`git diff -M <基準> -- "<基準の時点のパス>" "<今のパス>"`）を足した。
+- `scripts/create_note.py`：次の入力を、通す・例外で落ちる代わりに、`errors` と終了コード2で返すようにした（本人の決定）。
+  - 実在しない時差（`+09:60`、`+24:00` など）のある `--created`・`started`・`dueDate`。前は、そのままFrontmatterに書いていた。
+  - ASCII以外の大文字を含むタグ（`Äpfel` など）。前は通していた。
+  - UTF-8でない `--meta`・`--body`（Windows PowerShell 5.1が書くUTF-16など）。前は、例外で落ち、結果のJSONが出なかった。
+  - `--write` でノートを作った後に `--report` を書けなかった場合。前は、例外で落ち、ノートを作ったかどうかが結果から分からなかった。今は、`errors` に理由が入り、`written` は `true` のまま返る（終了コードは2）。ノートそのものを書けなかったときも、`errors` で返る。
+  - 影響：呼ぶ側は、終了コード2のときも `written` を見て、ノートができたかを確かめる。`SKILL.md` の「止める条件」に書いた。
 - リポジトリを作った（2026-12-20。本人の決定）。Actionノートを作り記録するSkill `create-action-note` の正本を、リポジトリ `tkn-agent-harness` の `user/skills/create-action-note/` から、このリポジトリの `skills/create-action-note/` へ移した。テスト `tests/test_create_action_note.py` も移した。
   - 始めたときの中身：`SKILL.md`（置き場所の決め方、探す・読む・`Log` に行を足す・新しく作る・変える手順）、`references/`（Actionノートの書き方の正本。type `action`、schemaVersion `1.6.0`）、`templates/body.md`（本文のひな形）、`scripts/create_note.py`（Actionノートを作るスクリプト。Pythonの標準ライブラリだけで動く）。
   - 理由：Actionは、作業の進捗と結果を複数のAIエージェントの間で共有するためのもので、1つのAIハーネスのリポジトリに閉じ込めないため。この後、作者の環境（TknVault）への依存を減らし、決定論的な処理をCLIと設定ファイルへ移し、準備ができたら公開する。

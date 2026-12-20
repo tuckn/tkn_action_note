@@ -15,7 +15,8 @@ Usage:
         [--body <body.md>] [--created <YYYY-MM-DDTHH:MM:SS+09:00>]
         [--write] [--report <report.json>]
 
-Exit codes: 0 = done (or would be done), 2 = stopped (see "errors" in the JSON).
+Exit codes: 0 = done (or would be done), 2 = stopped (see "errors" in the JSON; "written" still tells
+whether the note was created, which it is when only the report could not be written).
 """
 
 from __future__ import annotations
@@ -54,7 +55,8 @@ KEY_ORDER = (
 BARE_KEYS = ("type", "noteId")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 DATE_OR_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})?$")
-TAG_PATTERN = re.compile(r"^[^\sA-Z/]+$")
+TAG_PATTERN = re.compile(r"^[^\s/]+$")
+OFFSET = re.compile(r"[+-](\d{2}):(\d{2})$")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 LEADING_DATE = re.compile(r"^\d{8}\b")
 PATH_LIKE = re.compile(r"[\\/:]")
@@ -65,7 +67,9 @@ def is_real_time(value: str) -> bool:
         datetime.fromisoformat(value)
     except ValueError:
         return False
-    return True
+    # fromisoformat reads +09:60 as +10:00, but the text is what goes into the note.
+    offset = OFFSET.search(value)
+    return not offset or (int(offset.group(1)) <= 23 and int(offset.group(2)) <= 59)
 
 
 def same_file(a: Path, b: Path) -> bool:
@@ -141,7 +145,7 @@ def check_meta(meta: object, errors: list[str]) -> dict:
     if len(tags) > MAX_TAGS:
         errors.append(f"tags may have at most {MAX_TAGS} items")
     for tag in tags:
-        if not TAG_PATTERN.match(tag):
+        if not TAG_PATTERN.match(tag) or tag != tag.lower():
             errors.append(f"tag {tag!r} must be lowercase, without spaces or '/'")
     for key in ("started", "dueDate"):
         if key in fields and not (DATE_OR_TIME.match(fields[key]) and is_real_time(fields[key])):
@@ -179,16 +183,16 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
 
     try:
         meta = json.loads(read_text(Path(args.meta)))
-    except (OSError, json.JSONDecodeError) as exc:
-        errors.append(f"cannot read --meta: {exc}")
+    except (OSError, ValueError) as exc:  # ValueError: not JSON, or not UTF-8
+        errors.append(f"cannot read --meta (a JSON file in UTF-8): {exc}")
         meta = {}
     fields = check_meta(meta, errors)
 
     body_path = Path(args.body) if args.body else TEMPLATE
     try:
         body = check_body(read_text(body_path), errors)
-    except OSError as exc:
-        errors.append(f"cannot read the body ({body_path}): {exc}")
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8
+        errors.append(f"cannot read the body (a Markdown file in UTF-8) ({body_path}): {exc}")
         body = ""
 
     folder = Path(args.dir)
@@ -247,14 +251,21 @@ def main(argv: list[str] | None = None) -> int:
         report, content = None, None
     if content is not None and args.write:
         path = Path(result["path"])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-        result["written"] = True
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(content)
+            result["written"] = True
+        except OSError as exc:
+            result.setdefault("errors", []).append(f"cannot write the note: {exc}")
     if report:
-        report.parent.mkdir(parents=True, exist_ok=True)
-        with report.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        # The note may already be written: say so in the printed result even when the report cannot be.
+        try:
+            report.parent.mkdir(parents=True, exist_ok=True)
+            with report.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        except OSError as exc:
+            result.setdefault("errors", []).append(f"cannot write --report: {exc}")
     printed = dict(result)
     if content is not None and not args.write:
         printed["content"] = content

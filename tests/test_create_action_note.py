@@ -191,6 +191,81 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(note.exists())
 
+    def test_stops_on_a_time_offset_that_does_not_exist(self):
+        for key, value in (("started", "2026-12-09T08:00:00+09:60"), ("dueDate", "2026-12-09T08:00:00+24:00")):
+            code, result = self.run_script({**META, key: value})
+            self.assertEqual(code, 2, value)
+            self.assertIn(f"'{key}' must look like", " ".join(result["errors"]))
+        code, result = self.run_script(META, BODY, "--created", "2026-12-10T08:00:00+09:60")
+        self.assertEqual(code, 2)
+        self.assertIn("--created must look like", " ".join(result["errors"]))
+        code, result = self.run_script({**META, "started": "2026-12-09T08:00:00-03:30", "dueDate": "2026-12-09"})
+        self.assertEqual(code, 0)
+
+    def test_stops_on_a_tag_with_any_uppercase_letter(self):
+        for tag in ("Äpfel", "ΑΒΓ", "Tag"):
+            code, result = self.run_script({**META, "tags": [tag]})
+            self.assertEqual(code, 2, tag)
+            self.assertIn("must be lowercase", " ".join(result["errors"]))
+        code, result = self.run_script({**META, "tags": ["äpfel", "生成ai", "agent-harness"]})
+        self.assertEqual(code, 0)
+
+    def test_reports_input_files_that_are_not_utf8_as_errors(self):
+        args = [sys.executable, str(SCRIPT), "--dir", str(self.out), "--title", "題"]
+        utf16 = self.root / "utf16.json"
+        utf16.write_bytes(json.dumps(META, ensure_ascii=False).encode("utf-16"))
+        good = self.root / "good.json"
+        good.write_text(json.dumps(META, ensure_ascii=False), encoding="utf-8")
+        cp932 = self.root / "cp932.md"
+        cp932.write_bytes("本文\n".encode("cp932"))
+        for meta, body, part in ((utf16, None, "cannot read --meta"), (good, cp932, "cannot read the body")):
+            extra = ["--body", str(body)] if body else []
+            proc = subprocess.run([*args, "--meta", str(meta), *extra, "--write"], capture_output=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            result = json.loads(proc.stdout)
+            self.assertIn(part, " ".join(result["errors"]))
+            self.assertFalse(result["written"])
+        self.assertFalse(self.out.exists())
+
+    def test_a_report_that_cannot_be_written_still_tells_that_the_note_was(self):
+        blocker = self.root / "blocker"
+        blocker.write_text("a file, not a folder\n", encoding="utf-8")
+        code, result = self.run_script(META, BODY, "--write", "--report", str(blocker / "report.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot write --report", " ".join(result["errors"]))
+        self.assertTrue(result["written"])
+        self.assertTrue(Path(result["path"]).is_file())
+
+    def test_the_review_baseline_commands_find_a_quoted_value_and_follow_a_rename(self):
+        records = (SKILL / "references" / "records.md").read_text(encoding="utf-8")
+        self.assertIn('git log -1 --follow --format=%h --name-only -G"^reviewStatus: .?accepted" -- "<path>"', records)
+        self.assertIn('git diff -M <基準> -- "<基準の時点のパス>" "<今のパス>"', records)
+
+        def git(*args):
+            proc = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c",
+                                   "core.autocrlf=false", "-c", "core.quotepath=false", *args], cwd=self.root,
+                                  capture_output=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc.stdout
+
+        old, new = self.root / "a note.md", self.root / "b renamed.md"
+        lines = "".join(f"line {n}\n" for n in range(1, 11))
+        git("init", "-q", "-b", "main")
+        for status, message in (('"unreviewed"', "created"), ('"accepted"', "accepted"), ('"unreviewed"', "edited")):
+            old.write_bytes(f"---\nreviewStatus: {status}\n---\n{lines}{message}\n".encode("utf-8"))
+            git("add", "-A")
+            git("commit", "-q", "-m", message)
+        git("mv", old.name, new.name)
+        git("commit", "-q", "-m", "renamed")
+        found = git("log", "-1", "--follow", "--format=%h", "--name-only", "-G^reviewStatus: .?accepted", "--",
+                    new.name).split()
+        self.assertEqual(found[0], git("log", "-1", "--format=%h", "HEAD~1").strip())  # the commit that left accepted
+        self.assertEqual(" ".join(found[1:]), old.name)
+        diff = git("diff", "-M", found[0] + "^", "--", old.name, new.name)
+        self.assertIn('-reviewStatus: "accepted"', diff)
+        self.assertIn("+edited", diff)
+        self.assertNotIn("-line 1", diff)
+
 
 if __name__ == "__main__":
     unittest.main()

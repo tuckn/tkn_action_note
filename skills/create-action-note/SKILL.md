@@ -76,16 +76,17 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 | `--report` | なし | 結果のJSONを書くファイル（まだないもの） |
 
 - Frontmatterの文字列は、`type` と `noteId` のほかは、二重引用符で囲んで書く。TknVaultの整形（`normalize`）が直さない形である。
-- 結果のJSON（標準出力）は、`written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を持つ。dry-runでは、作るノートの全文 `content` も出る。止めたときは `errors` に理由があり、終了コードは2。
+- 結果のJSON（標準出力）は、`written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を持つ。dry-runでは、作るノートの全文 `content` も出る。止めたときは `errors` に理由があり、終了コードは2。`--report` のファイルだけを書けなかったときも `errors` と終了コード2になるが、ノートは作ってあり、`written` は `true` である（`written` で確かめる）。
 - 止める条件：
   - メタデータに、スクリプトが入れる項目（`type`・`schemaVersion`・`title`・`created`・`updated`・`noteId`・`completed`）か、知らない項目がある。
   - `generator` がない。
   - `status`・`priority`・`nextBy`・`reviewStatus` が、決まった値でない。`status` が終了の値（`Completed`・`Done`・`Closed`）である。
-  - `tags` が6個以上か、大文字・空白・`/` を含む。
+  - `tags` が6個以上か、大文字（ASCII以外の文字の大文字も）・空白・`/` を含む。
   - `repositories` にパスやURLがある。
   - 題が日付で始まる。
   - 本文にFrontmatterか `# タイトル` がある。
-  - `--created`・`started`・`dueDate` が、決まった形でないか、実在しない日付である。
+  - `--created`・`started`・`dueDate` が、決まった形でないか、実在しない日付・時差（`+09:60` など）である。
+  - `--meta`・`--body` のファイルを読めない（UTF-8でない、`--meta` がJSONでない）。
   - ファイル名が200 bytesを超える。同じファイルがある。`--report` が、既にあるファイルか、作るノート自身である。
 
 ## 既にあるActionを変える

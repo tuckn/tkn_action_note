@@ -164,6 +164,7 @@ AIが本人に判断を求める提案・確認には、会話でも判断待ち
 置き場所がGitで管理されているときは、本人が確かめる基準を、そのActionが最後に `reviewStatus: accepted` だったcommitにする。そのcommitと今のファイルを比べれば、AIが何回commitしていても、本人が前に確かめた後の変更がまとめて分かる。「変えた場所の記録」（`Log` の `DONE` の行）は概要で、正確な差分はこの比較で分かる。
 
 - AIは、Actionを変える前に、そのファイルの未commitの変更を確かめる。本人が `reviewStatus` を `accepted` にした変更があれば、自分が変える前に、そのファイルの本人の変更だけを先に別のcommitにする（基準のcommitを残すため）。`accepted` と一緒に `priority` なども変わっていれば、本人の変更をまとめて先にcommitする。
-- 基準の探し方：`git log -1 --format=%h -G"^reviewStatus: accepted" -- "<path>"` で、`reviewStatus: accepted` の行が最後に足された、または消されたcommitが分かる。そのcommitの時点で `accepted` なら、そのcommitが基準である。`accepted` から変えたcommitなら、その1つ前（`<commit>^`）が基準である。`git diff <基準> -- "<path>"` で比べる。
+- 基準の探し方：`git log -1 --follow --format=%h --name-only -G"^reviewStatus: .?accepted" -- "<path>"` で、`reviewStatus: accepted` の行が最後に足された、または消されたcommitと、その時点のファイルのパスが分かる。`.?` は、値が二重引用符で囲んであっても（`reviewStatus: "accepted"`）合うようにするため。`--follow` は、本人がファイル名を変えた・移した前のcommitも辿るため。そのcommitの時点で `accepted` なら、そのcommitが基準である。`accepted` から変えたcommitなら、その1つ前（`<commit>^`）が基準である。
+- 比べ方：パスが変わっていなければ、`git diff <基準> -- "<path>"`。基準のcommitの後でファイル名が変わっていれば、`git diff -M <基準> -- "<基準の時点のパス>" "<今のパス>"` で、前の名前のファイルと比べる。
 - エディターのGitの差分表示（Obsidian Gitなど）は、最後のcommitとの差分だけを見せる。AIがcommitした後は、ファイルの履歴か、上のコマンドで比べる。
 - 一度も `accepted` になっていないAction（AIが作り、本人がまだ確かめていないものなど）には基準がない。全体を未確認として読み、「変えた場所の記録」を手がかりにする。
