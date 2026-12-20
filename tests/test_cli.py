@@ -13,6 +13,9 @@ SCHEMA = 'schema_version: "1.0.0"\n'
 WHEN = "2025-12-31T23:59:59-05:00"
 UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "body_template",
                        "extra_fields", "omit_fields", "default_place", "place"), "default")
+KEYS = ("type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
+        "started", "dueDate", "completed", "activities", "projects", "actions", "objectives", "roles",
+        "repositories", "generator", "reviewStatus", "created", "updated", "noteId")
 NEW = ("new", "--meta", "meta.json", "--title", "日本語の題", "--created", WHEN)
 REASON = ("--actor", "Example", "--basis", "試験 123")
 LOG = ("--kind", "CHECKED", "--text", "確認した。", *REASON)
@@ -158,6 +161,8 @@ class CliTests(unittest.TestCase):
             "frontmatter:\n  extra_fields:\n    - name: owner\n      type: string\n      color: red",
             "frontmatter:\n  extra_fields:\n    - name: owner\n      type: string\n    - name: owner\n      type: list",
             "body_template: ''",
+            "frontmatter:\n  extra_fields:\n    - name: 'yes'\n      type: string",
+            "frontmatter:\n  extra_fields:\n    - name: 'True'\n      type: list",
             "body_template: [a]",
             "places:\n  a:\n    frontmatter:\n      omit_fields: [noteId]",
             "default_place: missing",
@@ -226,8 +231,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(where["sources"]["place"], "user")
         self.assertEqual(where["places"]["project-x"], {
             "actions_dir": str(self.cwd / "px"), "year_folders": False,
-            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None,
-            "body_template": None, "extra_fields": [], "omit_fields": []})
+            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None, "body_template": None,
+            "frontmatter": {"extra_fields": [], "omit_fields": [], "fields": list(KEYS)}})
         # The default place takes what it does not give from the top level.
         first = Path(self.cli(*NEW, *created, "--write")["path"])
         self.assertEqual(first.parts[-3:-1], ("notes", "2026"))
@@ -320,6 +325,9 @@ class CliTests(unittest.TestCase):
             "nextBy", "nextStep", "started", "dueDate", "completed", "actions", "repositories", "reviewers",
             "generator", "reviewStatus", "created", "updated", "noteId"])
         self.assertEqual(where["body_template"], str(self.cwd / "body.md"))
+        self.assertEqual(where["places"]["plain"]["frontmatter"], {
+            "extra_fields": [], "omit_fields": ["priority"], "fields": [k for k in KEYS if k != "priority"]})
+        self.assertIsNone(where["places"]["plain"]["body_template"])
         (self.cwd / "meta3.json").write_text(json.dumps(
             {"generator": "x", "customer": "例の会社", "reviewers": ["a", "b"]}, ensure_ascii=False), encoding="utf-8")
         own = ("new", "--meta", "meta3.json", "--title", "独自の項目", *created)

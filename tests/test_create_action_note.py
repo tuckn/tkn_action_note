@@ -242,6 +242,17 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in front.splitlines() if not line.startswith(" ")], expected)
         self.assertIn('\nowner: "山田"\n', front)
         self.assertIn('\nwatchers:\n  - "a"\n', front)
+        # Fields that follow the same field keep the order they are given in, whatever comes between.
+        mixed = [x for name in ("a:string:description", "b:string:description", "c:string:a",
+                                "d:string:description") for x in ("--extra-field", name)]
+        code, result = self.run_script(META, BODY, *mixed)
+        self.assertEqual(code, 0, result)
+        front = result["content"].split("---\n")[1]
+        self.assertIn("\na:\nc:\nb:\nd:\ntags:", front)
+        for word in ("yes", "No", "true", "null", "on"):
+            code, result = self.run_script(META, BODY, "--extra-field", f"{word}:string")
+            self.assertEqual(code, 2, word)
+            self.assertIn("read by YAML as a value", " ".join(result["errors"]))
         for extra, part in ((("--omit-field", "status"), "cannot be left out"), (("--omit-field", "x"), "not a field"),
                             (("--extra-field", "tags:list"), "already a field"),
                             (("--extra-field", "owner"), "must be list or string"),

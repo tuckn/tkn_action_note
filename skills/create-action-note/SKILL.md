@@ -32,7 +32,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 
 決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）は、CLI `tkn-action-note` があれば、CLIで行う。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、ファイル名が変わったときの探し直しを、CLIが決まりどおりに行う。
 
-- あるかどうかは、`tkn-action-note --version` で確かめる。動かなければ、CLIはない。版が0.2.0より前のCLIは、設定の `file_name_prefix`・`folder_pattern` と、引数 `--file-name-prefix` を知らない。これらが要るのに版が古いときは、新しく作る処理だけ、このSkillのスクリプトで行う（ほかの処理は、そのCLIでよい）。CLIがなくても止めず、下の各節の手順を、手で行う（新しく作るときは、このSkillのスクリプトを使う）。CLIを入れるかは、本人が決める。
+- あるかどうかは、`tkn-action-note --version` で確かめる。動かなければ、CLIはない。CLIの版が古いと、知らない設定と引数がある：0.2.0より前は、設定の `file_name_prefix`・`folder_pattern` と引数 `--file-name-prefix`。0.3.0より前は、`places`・`--place`・`find --all-places`。0.4.0より前は、設定の `frontmatter`・`body_template`、引数 `--extra-field`・`--omit-field`・`--body-template`、`where` の結果の `frontmatter`。これらが要るのに版が古いときは、新しく作る処理だけ、このSkillのスクリプトで行う（ほかの処理は、そのCLIでよい）。CLIがなくても止めず、下の各節の手順を、手で行う（新しく作るときは、このSkillのスクリプトを使う）。CLIを入れるかは、本人が決める。
 - 置き場所を、CLIの設定のほか（本人の指示、フォルダの指示書、利用者共通の指示書、本人に尋ねた答え）で決めたときは、`--dir "<置き場所>"` を付けて、その置き場所を渡す。CLIの設定で決めたときは、付けない。
 - 設定が、名前付きの置き場所（`places`）を複数持つことがある（CLIの版0.3.0から）。`where --json` の `place` が今使う置き場所の名前、`places` が全部の一覧である。本人や指示書が置き場所を名前で言ったときは、`--place <名前>` で選ぶ。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す（各行の `place` が置き場所の名前）。見つけたActionは、パスと `--note-id` で指定する。その行の `place` に名前があれば `--place <名前>` も付ける（パスにファイルがなくなったときに、その置き場所を探し直すため）。`place` が `null` の行（名前のない、最上位の置き場所のAction）では、`--place` の代わりに、その行の `root`（見つけたフォルダ）を `--dir "<root>"` で渡す。結果の `unsearched` は、読めなかった置き場所（まだフォルダがない、など）の一覧である。
 - 結果を読むときは `--json` を付ける。終了コードは、成功が0、止めたときが2で、理由は `errors` にある。止まったら、理由を読んで直す。別の書き方で無理に書かない。
@@ -75,7 +75,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 2. 下書きを、この実行だけの一時フォルダ（アプリが指定するscratchのフォルダ、なければOS標準一時領域）に書く。
    - 置き場所が、Frontmatterの項目を足している・外していることがある。CLIがあれば、`where --json` の `frontmatter.fields`（その置き場所の項目の並び）で確かめる。CLIがなければ、置き場所の指示書と、既にあるActionの項目で確かめ、スクリプトの `--extra-field`・`--omit-field` で同じ形にする。
    - `meta.json`：Frontmatterのうち、スクリプトが入れない項目。`generator` は必須。値のある項目だけを書く（`description`・`tags`・`priority`・`status`・`nextBy`・`nextStep`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles`・`repositories`、置き場所が足した項目）。置き場所が外した項目は書かない。
-   - `body.md`：本文（Frontmatterと `# タイトル` なし）。[templates/body.md](templates/body.md)（任意の見出し・ラベル・案内文までそろえたフルセット）を写して書き始め、要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
+   - `body.md`：本文（Frontmatterと `# タイトル` なし）。本文のひな形を写して書き始める。ひな形は、置き場所が決めていればそのファイル（CLIがあれば `where --json` の `body_template`。なければ、置き場所の指示書が示すファイル）、決めていなければ [templates/body.md](templates/body.md)（任意の見出し・ラベル・案内文までそろえたフルセット）である。要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
 3. スクリプトをdry-runで流し、作るパス・`errors` を確かめる。
 
     ```powershell

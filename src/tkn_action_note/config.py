@@ -233,6 +233,15 @@ def subfolder(pattern: str, moment: datetime) -> Path:
     return Path(*names)
 
 
+def frontmatter_view(extra_fields: list[str], omit_fields: list[str]) -> dict:
+    """What config list and where show: the two lists as set, and the fields in their order."""
+    return {
+        "extra_fields": extra_fields,
+        "omit_fields": omit_fields,
+        "fields": Shape(extra_fields, omit_fields).order,
+    }
+
+
 @dataclass
 class Settings:
     actions_dir: Path | None
@@ -256,15 +265,15 @@ class Settings:
             "folder_pattern": self.folder_pattern,
             "file_name_prefix": self.file_name_prefix,
             "body_template": str(self.body_template) if self.body_template else None,
-            "frontmatter": {
-                "extra_fields": self.extra_fields,
-                "omit_fields": self.omit_fields,
-                "fields": Shape(self.extra_fields, self.omit_fields).order,
-            },
+            "frontmatter": frontmatter_view(self.extra_fields, self.omit_fields),
             "place": self.place,
             "default_place": self.default_place,
             "places": {
-                name: {key: str(v) if isinstance(v, Path) else v for key, v in items.items()}
+                name: {
+                    **{key: str(items[key]) if isinstance(items[key], Path) else items[key]
+                       for key in (*SCALAR_KEYS, "body_template")},
+                    "frontmatter": frontmatter_view(items["extra_fields"], items["omit_fields"]),
+                }
                 for name, items in self.places.items()
             },
             "sources": self.sources,

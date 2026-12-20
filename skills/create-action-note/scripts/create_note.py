@@ -65,6 +65,8 @@ CORE_KEYS = (
     "generator", "reviewStatus", "created", "updated", "noteId",
 )
 FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+# A YAML reader turns these keys into true, false or null: two such fields would become one.
+YAML_WORDS = {"y", "n", "yes", "no", "true", "false", "on", "off", "null"}
 # Written without quotes. Every other string is quoted, so that YAML reads it as a string
 # whatever it holds, and a formatter of frontmatter has nothing to change.
 BARE_KEYS = ("type", "noteId")
@@ -188,12 +190,14 @@ class Shape:
                 raise ValueError(f"--omit-field: {name!r} is given twice")
             self.omitted.append(name)
             self.order.remove(name)
-        placed: dict[str, int] = {}
+        last: dict[str, str] = {}
         for item in extra or []:
             name, _, rest = item.partition(":")
             kind, _, after = rest.partition(":")
             if not FIELD_NAME.fullmatch(name):
                 raise ValueError(f"--extra-field: {name!r} must be ASCII letters, digits and _ (NAME:TYPE[:AFTER])")
+            if name.lower() in YAML_WORDS:
+                raise ValueError(f"--extra-field: {name!r} is read by YAML as a value, not as a name")
             if name in KEY_ORDER or name in self.order:
                 raise ValueError(f"--extra-field: {name!r} is already a field")
             if kind not in ("list", "string"):
@@ -202,8 +206,8 @@ class Shape:
                 raise ValueError(f"--extra-field: {name!r} cannot come after {after!r}, which is not a field here")
             if after:
                 # Fields that name the same field come in the order they are given.
-                at = self.order.index(after) + 1 + placed.get(after, 0)
-                placed[after] = placed.get(after, 0) + 1
+                at = self.order.index(last.get(after, after)) + 1
+                last[after] = name
             else:
                 at = self.order.index("generator")
             self.order.insert(at, name)
