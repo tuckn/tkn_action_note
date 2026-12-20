@@ -229,6 +229,23 @@ class EditingTests(unittest.TestCase):
         self.edit(**LOG, date="2026-01-01")
         self.assertTrue(self.path.read_text(encoding="utf-8").endswith("本当の行。根拠: 試験\n" + ROW + "\n"))
 
+    def test_the_end_of_a_comment_and_tabs_before_a_fence(self):
+        body = (
+            "\n## 5. Log\n\n<!--\n### 2026-01-03\n--> ### 2026-01-02\n\n"
+            "<!--\n`-->`\n\n### 2026-01-05\n\n- DONE (Example): 見える行。根拠: 試験\n"
+            "    - 例：\n\n\t\t```text\n\t\t- DONE (x): 例の行。根拠: x\n        ```\n\n"
+            "- DONE (Example): 最後の行。根拠: 試験\n"
+        )
+        parsed = Body(body)
+        self.assertFalse(parsed.unclosed)
+        self.assertEqual([title for _, title in parsed.headings.values()], ["5. Log", "2026-01-05"])
+        self.assertEqual([row["line"] for row in parsed.show(5)["log"]],
+                         ["- DONE (Example): 見える行。根拠: 試験", "- DONE (Example): 最後の行。根拠: 試験"])
+        self.path.write_bytes((FRONT + body).encode())
+        self.edit(**LOG, date="2026-01-01")
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("`-->`\n\n### 2026-01-01\n\n" + ROW + "\n\n### 2026-01-05\n", text)
+
     def test_a_failed_replace_keeps_the_note(self):
         self.path.write_bytes(FRONT.encode())
         temp = self.path.with_name("temp.tmp")

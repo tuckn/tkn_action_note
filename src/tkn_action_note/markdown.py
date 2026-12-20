@@ -12,20 +12,24 @@ CODE_SPAN = re.compile(r"(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)")
 
 
 def indent(line: str) -> int:
-    return len(line) - len(line.lstrip(" \t"))
+    """Columns of indentation, a tab reaching the next multiple of 4."""
+    return len(line[: len(line) - len(line.lstrip(" \t"))].expandtabs(4))
 
 
 def without_comments(line: str, inside: bool) -> tuple[str | None, bool]:
     """The line without its HTML comments, and whether a comment is still open after it.
 
-    None when nothing of the line is outside a comment. Comment marks inside inline code
-    are text.
+    None when nothing of the line is outside a comment, and for a line that starts inside one:
+    what follows the end of a comment on its last line is not read as a heading or an item
+    (a record added "before" it would land inside the comment). Outside a comment, comment
+    marks in inline code are text; inside one, backticks mean nothing.
     """
+    started_inside = inside
     masked = CODE_SPAN.sub(lambda m: "\0" * len(m[0]), line)
     kept, at, touched = [], 0, inside
     while True:
         if inside:
-            end = masked.find("-->", at)
+            end = line.find("-->", at)
             if end < 0:
                 break
             at, inside = end + 3, False
@@ -37,7 +41,7 @@ def without_comments(line: str, inside: bool) -> tuple[str | None, bool]:
             kept.append(line[at:start])
             at, inside, touched = start + 4, True, True
     text = "".join(kept)
-    return (None if touched and not text.strip() else text), inside
+    return (None if started_inside or (touched and not text.strip()) else text), inside
 
 
 class Body:
