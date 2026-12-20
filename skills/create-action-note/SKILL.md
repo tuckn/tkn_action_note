@@ -1,6 +1,8 @@
 ---
 name: create-action-note
 description: まとまった作業（実装・設計・運用の変更・調査など）に着手するときと、本人が決めたとき・作業の段階が変わったときに使う（指示書に書いてなくても使う）。作業の決定・現状を記録するActionノート（Frontmatter付きのMarkdown。type action）を、探す・読む・新しく作る・Logに行を足す・現在地を直すときに使う。ノートを集めるフォルダ（Obsidianの保管庫など）でも、個別のプロジェクトの作業フォルダでも使う。置き場所は、本人の指示か、開いているフォルダの指示書（AGENTS.mdなど）に従い、なければ利用者共通の指示書（グローバルの指示書）が決める既定の置き場所を使う。Actionの書き方（ノートの形、Logの行、判断待ち、現在地、変えてよい範囲）の正本はこのSkillで、どの置き場所でも従う。置き場所のフォルダだけの事柄と作成コマンドがあれば、それも合わせて従う。まとまった作業に着手して対応するActionを探すとき、本人の決定や作業の段階の変化をActionに記録するとき、「Actionを作って」「Actionに記録して」「判断待ちに入れて」という依頼に使う。日次ログやCHANGELOGへの記録、AIの回答・助言そのものを残すノート、Action本文の大きな整理（置き場所に専用の手順があれば、それを使う）には使わない。
+metadata:
+  requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"
 ---
 
 # Create Action Note
@@ -46,7 +48,7 @@ AIエージェントの指示書（利用者共通の指示書や、開いてい
 Actionに書く文章（`title`・`description`・本文・`Log` の行の結論と根拠・`nextStep`）の言語は、次の順に見て、最初に当たったものにする。
 
 1. 置き場所のフォルダの指示書（`AGENTS.md` など）が決めている言語。
-2. CLIの設定の `language`（`where --json` の `language`。`ja`・`en` など。版0.6.0から）。
+2. CLIの設定の `language`（`where --json` の `language`。`ja`・`en` など）。
 3. 本人との会話の言語。
 
 - 既にあるActionに書き足すときは、そのActionが書かれている言語に合わせる。
@@ -57,9 +59,12 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 
 決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）は、CLI `tkn-action-note` があれば、CLIで行う。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、ファイル名が変わったときの探し直しを、CLIが決まりどおりに行う。
 
-- あるかどうかは、`tkn-action-note --version` で確かめる。動かなければ、CLIはない。CLIの版が古いと、知らない設定と引数がある：0.2.0より前は、設定の `file_name_prefix`・`folder_pattern` と引数 `--file-name-prefix`。0.3.0より前は、`places`・`--place`・`find --all-places`。0.6.0より前は、設定の `language` を知らない。0.5.0より前は、新しく作るActionに、項目 `activities`・`projects`・`objectives`・`roles` を入れる（今の既定にはない）。0.4.0より前は、設定の `frontmatter`・`body_template`、引数 `--extra-field`・`--omit-field`・`--body-template`、`where` の結果の `frontmatter`。これらが要るのに版が古いときは、新しく作る処理だけ、このSkillのスクリプトで行う（ほかの処理は、そのCLIでよい）。設定ファイルが、入っているCLIより新しい形（`schema_version`）で書いてあると、古いCLIは、どのコマンドも設定の読み込みで止まる（`errors` に `schema_version` や「未知の設定項目」と出る）。そのときは、CLIを使わずに、下の各節の手順を手で行い、CLIを新しくする必要があることを本人に伝える。CLIがなくても止めず、下の各節の手順を、手で行う（新しく作るときは、このSkillのスクリプトを使う）。CLIを入れるかは、本人が決める。
+- 使う前に、`tkn-action-note --version` で版を確かめる。求める版は、このファイルのFrontmatterの `metadata` の `requires-cli-tkn-action-note` にある（`>=` が下限、`<` が上限）。
+  - 動かない、または下限より古いときは、CLIを使わずに、下の各節の手順を手で行う（新しく作るときは、このSkillのスクリプトを使う）。古いときは、CLIを新しくする必要を本人に伝える。CLIを入れる・新しくするかは、本人が決める。
+  - 上限以上のときは、CLIを使い、このSkillの写しが古いかもしれないことを本人に伝える。引数の誤りで止まったら、手で行う。
+  - 設定の版の誤りで止まったら（結果の `config_errors`、または `errors` に `schema_version` が出る。設定ファイルが、入っているCLIより新しい形で書いてあると、どのコマンドも止まる）、設定ファイルを書き換えず、手で行い、CLIを新しくする必要を本人に伝える。
 - 置き場所を、CLIの設定のほか（本人の指示、フォルダの指示書、利用者共通の指示書、本人に尋ねた答え）で決めたときは、`--dir "<置き場所>"` を付けて、その置き場所を渡す。CLIの設定で決めたときは、付けない。ただし、先に `where --json` の `places` を見て、その置き場所と同じ `actions_dir` の名前付きの置き場所があれば、`--dir` の代わりに `--place <名前>` で選ぶ（その置き場所のファイル名の形・フォルダの分け方・項目・ひな形が使われる）。なければ `--dir` で渡すが、`--dir` が変えるのは置き場所だけで、ファイル名の形・項目・ひな形は、設定の既定の置き場所のものが使われる。新しく作るときに、それがその置き場所に合わなければ、置き場所の指示書と既にあるActionに合わせて、`--standard-fields`・`--extra-field`・`--omit-field`・`--file-name-prefix`・`--body` で形を渡す。
-- 設定が、名前付きの置き場所（`places`）を複数持つことがある（CLIの版0.3.0から）。`where --json` の `place` が今使う置き場所の名前、`places` が全部の一覧である。本人や指示書が置き場所を名前で言ったときは、`--place <名前>` で選ぶ。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す（各行の `place` が置き場所の名前）。見つけたActionは、パスと `--note-id` で指定する。その行の `place` に名前があれば `--place <名前>` も付ける（パスにファイルがなくなったときに、その置き場所を探し直すため）。`place` が `null` の行（名前のない、最上位の置き場所のAction）では、`--place` の代わりに、その行の `root`（見つけたフォルダ）を `--dir "<root>"` で渡す。結果の `unsearched` は、読めなかった置き場所（まだフォルダがない、など）の一覧である。
+- 設定が、名前付きの置き場所（`places`）を複数持つことがある。`where --json` の `place` が今使う置き場所の名前、`places` が全部の一覧である。本人や指示書が置き場所を名前で言ったときは、`--place <名前>` で選ぶ。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す（各行の `place` が置き場所の名前）。見つけたActionは、パスと `--note-id` で指定する。その行の `place` に名前があれば `--place <名前>` も付ける（パスにファイルがなくなったときに、その置き場所を探し直すため）。`place` が `null` の行（名前のない、最上位の置き場所のAction）では、`--place` の代わりに、その行の `root`（見つけたフォルダ）を `--dir "<root>"` で渡す。結果の `unsearched` は、読めなかった置き場所（まだフォルダがない、など）の一覧である。
 - 結果を読むときは `--json` を付ける。終了コードは、成功が0、止めたときが2で、理由は `errors` にある。止まったら、理由を読んで直す。別の書き方で無理に書かない。
 - 既にあるActionを変えるコマンド（`log`・`set`）は、`--dry-run` を付けると、書かずに差分を見せる。
 - ノートは、パスで指定する。`--note-id <noteId>` を一緒に渡すと、パスにファイルがないときに、置き場所を `noteId` で探し直す。
@@ -73,7 +78,7 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 | `Log` に行を足す | `tkn-action-note log "<パス>" --note-id <noteId> --kind DONE --actor "<AI名>" --text "<結論>" --basis "<根拠>"`（`--kind` は `DECIDED`・`DONE`・`CHECKED`。`--date` で日付を指定できる） |
 | 現在地を直す | `tkn-action-note set "<パス>" --note-id <noteId> --next-by user --next-step "<求めること>"`（未設定にするときは、値を空文字にする） |
 | `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（変えた場所の記録の行も、同じ書き込みで足される） |
-| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所そのものを、CLIの設定のほかで決めたとき（上の `--dir` の決まり）と、置き場所の指示書が設定と違うフォルダの分け方を決めているときは、作るフォルダそのもの（年や月のフォルダまで）を `--dir` で渡す。`--dir` を渡すと、設定のフォルダの分け方は使われない。置き場所の指示書が、設定と違うファイル名の形を決めているときは、`--file-name-prefix` でも渡す。`--file-name-prefix` は、CLIの版0.2.0からの引数である） |
+| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所そのものを、CLIの設定のほかで決めたとき（上の `--dir` の決まり）と、置き場所の指示書が設定と違うフォルダの分け方を決めているときは、作るフォルダそのもの（年や月のフォルダまで）を `--dir` で渡す。`--dir` を渡すと、設定のフォルダの分け方は使われない。置き場所の指示書が、設定と違うファイル名の形を決めているときは、`--file-name-prefix` でも渡す。） |
 
 ## 探して読む
 
@@ -121,10 +126,10 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 | `--title` | なし（必須） | Actionの題（日付なし）。ファイル名は `<作った日> <題>.md` になる（`--file-name-prefix` で変えられる） |
 | `--body` | 本文のひな形（`templates/body.md`） | 本文のMarkdown |
 | `--created` | 今の時刻 | `created`・`updated` の日時（`2026-12-09T08:00:00+09:00` の形） |
-| `--body-template` | 同梱のひな形 | 置き場所が決める、本文のひな形のファイル。`--body` がないときに使う。CLIは、省くと設定の `body_template` を使う（版0.4.0から） |
-| `--extra-field`（複数可） | なし | 置き場所が足す項目。`NAME:TYPE[:AFTER]` の形で、`TYPE` は `list` か `string`、`AFTER` は直前に置く項目（省くと `generator` の前）。足した項目は `meta.json` に書ける。CLIは、省くと設定の `frontmatter.extra_fields` を使う（版0.4.0から） |
-| `--omit-field`（複数可） | なし | 置き場所が使わない項目（`description`・`tags`・`priority`・`started`・`dueDate`・`actions` のどれか）。外した項目は、ノートに書かれず、`meta.json` にも書けない。CLIは、省くと設定の `frontmatter.omit_fields` を使う（版0.4.0から） |
-| `--standard-fields`（CLIだけ） | なし | 設定が足す・外す項目を使わず、既定の項目で作る。設定とは別の置き場所（`--dir`）に作り、その置き場所の指示書が既定の項目を求めるときに付ける。`--extra-field`・`--omit-field` と一緒に使うと、その回に渡したものだけが効く（版0.4.0から） |
+| `--body-template` | 同梱のひな形 | 置き場所が決める、本文のひな形のファイル。`--body` がないときに使う。CLIは、省くと設定の `body_template` を使う |
+| `--extra-field`（複数可） | なし | 置き場所が足す項目。`NAME:TYPE[:AFTER]` の形で、`TYPE` は `list` か `string`、`AFTER` は直前に置く項目（省くと `generator` の前）。足した項目は `meta.json` に書ける。CLIは、省くと設定の `frontmatter.extra_fields` を使う |
+| `--omit-field`（複数可） | なし | 置き場所が使わない項目（`description`・`tags`・`priority`・`started`・`dueDate`・`actions` のどれか）。外した項目は、ノートに書かれず、`meta.json` にも書けない。CLIは、省くと設定の `frontmatter.omit_fields` を使う |
+| `--standard-fields`（CLIだけ） | なし | 設定が足す・外す項目を使わず、既定の項目で作る。設定とは別の置き場所（`--dir`）に作り、その置き場所の指示書が既定の項目を求めるときに付ける。`--extra-field`・`--omit-field` と一緒に使うと、その回に渡したものだけが効く |
 | `--file-name-prefix` | `"yyyyMMdd "` | ファイル名の、題の前の部分。置き場所のフォルダが、別の形のファイル名を決めているときに渡す。日付の形は、`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`（時差。`+0900`）と `T`。例：`"yyyyMMddTHHmmssZ_"` は `20261209T080000+0900_<題>.md`。CLIは、省くと設定の `file_name_prefix` を使う。置き場所の指示書が、設定と違う形を決めているときは、CLIにも渡す |
 | `--write` | なし（dry-run） | ノートを書く |
 | `--report` | なし | 結果のJSONを書くファイル（まだないもの） |

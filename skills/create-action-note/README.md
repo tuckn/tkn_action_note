@@ -111,6 +111,7 @@ sequenceDiagram
     end
     A-->>U: Actionのリンク、置き場所の根拠、足した行、現在地
 ```
+- 2026-12-21：このSkillが前提にするCLIの版を、`SKILL.md` のFrontmatterの `metadata` に `requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"` と書いた（本人の決定）。前は、0.2.0〜0.5.0の版ごとに知らない設定と引数を文章で並べ、古いCLIでも使える処理はCLIで行っていた。版が上がるたびに列挙が伸び、読む量が増えるため、下限より古いCLIは、ないものとして手で行う形にした。上限以上なら、Skillの写しが古いかもしれないことを本人に伝える。形は、共通規約 `tkn-development-standards` の `docs/skill-and-cli.md`（SkillとCLIの組の規約）に従う。Skillの写しとCLIが別々の道で各PCに届き、版のずれを `tkn-agent-harness` の仕組みが、配った写しの `SKILL.md` から読むため（`20261221 SkillとCLIと設定を1つのモジュールとしてSkillに版の決まりを持たせる tkn-agent-harness`）。CLIの版を上げたら、同じ変更でこの範囲も直す（テストで確かめる）。
 
 ## 依存するもの
 
@@ -119,7 +120,7 @@ sequenceDiagram
 
 | 依存するもの | 種類・場所 | 使う処理 | ないとき |
 | --- | --- | --- | --- |
-| `tkn-action-note` | CLI（このリポジトリのパッケージ。`uv tool install` で入れる） | 探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る。置き場所の設定（`~/.tkn/action_note/config.yaml`） | 止めずに、同じ処理を手順のとおり手で行う。新しく作るときは `scripts/create_note.py` を使う |
+| `tkn-action-note` | CLI（このリポジトリのパッケージ。`uv tool install` で入れる） | 探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る。置き場所の設定（`~/.tkn/action_note/config.yaml`）。求める版は `SKILL.md` のFrontmatterの `metadata` | 止めずに、同じ処理を手順のとおり手で行う。新しく作るときは `scripts/create_note.py` を使う。下限より古いとき、設定の版の誤りで止まるときも同じ。上限以上なら、使ったうえで、Skillの写しが古いかもしれないことを伝える |
 | `uv` か `python`（3.11以上） | CLI | `scripts/create_note.py` を流す（標準ライブラリだけ） | `uv` がなければ `python` で流す。どちらもなければ、止めて伝える（既定） |
 | 開いているフォルダの指示書 | `AGENTS.md`・`CLAUDE.md`・`.github/copilot-instructions.md` など | Actionの置き場所を決める | 利用者共通の指示書が決める既定の置き場所を使う |
 | 利用者共通の指示書（グローバルの指示書） | AIエージェントごとの場所。作者の環境では、節「作業の決定・現状の記録（Action）」が、きっかけと、既定の置き場所（記録用のVaultの `working/actions/`）を決める | いつ記録するか。フォルダの指示書に置き場所がないときの置き場所 | 置き場所は、本人に尋ねる |
@@ -128,4 +129,4 @@ sequenceDiagram
 
 ## 確かめ方
 
-- `python -m unittest discover -s tests -p test_create_action_note.py`（このリポジトリの `tests/`）：dry-runで書かないこと、項目の順、空の項目、Frontmatterの全文がVaultの整形の直さない形であること、LF・BOMなし、上書きしないこと、本文のひな形（フルセット）、AIが読む手順が作者の環境を名指ししないこと、止める条件（実在しない日付と時差、大文字のタグ、UTF-8でない入力）、`--report` を書けなくてもノートを作ったことが結果で分かること、references の間のリンクが切れていないこと、差分の基準を探すコマンドが引用符付きの値と改名の前のcommitを見つけること。
+- `python -m unittest discover -s tests -p test_create_action_note.py`（このリポジトリの `tests/`）：dry-runで書かないこと、項目の順、空の項目、Frontmatterの全文がVaultの整形の直さない形であること、LF・BOMなし、上書きしないこと、本文のひな形（フルセット）、AIが読む手順が作者の環境を名指ししないこと、止める条件（実在しない日付と時差、大文字のタグ、UTF-8でない入力）、`--report` を書けなくてもノートを作ったことが結果で分かること、references の間のリンクが切れていないこと、差分の基準を探すコマンドが引用符付きの値と改名の前のcommitを見つけること、`SKILL.md` の求めるCLIの版の範囲に、このリポジトリのCLIの版が入ること。

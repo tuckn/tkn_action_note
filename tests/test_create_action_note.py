@@ -172,6 +172,28 @@ class CreateActionNoteTest(unittest.TestCase):
                          "search-genai-chats", "create-ai-answer-note", "format-action-note"):
                 self.assertNotIn(name, text, f"{doc.name} names {name}")
 
+    def test_the_skill_declares_a_cli_version_range_that_holds_this_cli(self):
+        # The Skill names the CLI versions it was written for in its Frontmatter, as a flat string in
+        # metadata: ">=X.Y.Z" and an optional ",<X.Y.Z". The version of the CLI in this repository
+        # must fall inside it, so a version bump has to update the Skill in the same change.
+        import tomllib
+
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        front = text.split("\n---\n", 1)[0]
+        match = re.search(r'^metadata:\n  requires-cli-tkn-action-note: "([^"\n]*)"$', front, re.MULTILINE)
+        self.assertIsNotNone(match, "SKILL.md declares no requires-cli-tkn-action-note in metadata")
+        spec = re.fullmatch(r">=(\d+)\.(\d+)\.(\d+)(?:,<(\d+)\.(\d+)\.(\d+))?", match.group(1))
+        self.assertIsNotNone(spec, match.group(1))
+        low = tuple(int(n) for n in spec.groups()[:3])
+        high = tuple(int(n) for n in spec.groups()[3:]) if spec.group(4) else None
+        project = tomllib.loads((SKILL.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+        version = tuple(int(n) for n in project["project"]["version"].split("."))
+        self.assertLessEqual(low, version)
+        self.assertIsNotNone(high, "a Skill in the same repository as its CLI declares an upper bound")
+        self.assertLess(version, high)
+        # The numbers live only in the Frontmatter: the body points to it instead of listing versions.
+        self.assertNotRegex(text.split("\n---\n", 1)[1], r"版\d+\.\d+\.\d+")
+
     def test_the_skill_folder_carries_the_license(self):
         root = SKILL.parents[1] / "LICENSE"
         self.assertIn(b"MIT License", root.read_bytes())

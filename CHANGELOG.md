@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 求めるCLIの版の宣言
+
+- Skill `create-action-note` が前提にするCLIの版を、`SKILL.md` のFrontmatterの `metadata` に `requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"` と書いた（本人の決定）。AIエージェントも、版のずれを確かめる仕組みも、ここを読む。
+- CLIの節の、0.2.0〜0.5.0の版ごとの違いの列挙をやめた。下限より古いCLIは、ないものとして、手の手順とスクリプトで行う。上限以上のCLIは使い、Skillの写しが古いかもしれないことを本人に伝える。設定の版の誤りで止まったときは、設定を書き換えずに手で行う。
+  - 影響：0.6.0より古いCLIを入れたPCでは、前はCLIで行えた処理も、手で行うようになる。CLIを入れ直せば、前と同じにCLIで行う。
+- CLIの版を上げたら、同じ変更でこの範囲も直す。`pyproject.toml` の版が範囲に入ることを、テストで確かめる。
+
 ### TknVaultとの関係の記述
 
 - Skillの `README.md` と `AGENTS.md` の、TknVaultについての古い記述を直した。TknVaultは、2026-12-20にActionを作る・整える仕組みを外したので、`templates/body.md` を変えても、Vaultのひな形を合わせる作業はない。項目・順・値を変えたときは、Vaultに残るschemaも合わせるかを本人に確かめる。Skillの手順とCLIの動きは変わらない。
