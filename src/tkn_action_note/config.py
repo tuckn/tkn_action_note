@@ -165,6 +165,7 @@ class Settings:
     place: str | None  # the selected place, None when the top-level items are used as they are
     default_place: str | None
     places: dict[str, dict]  # every place with its items filled in from the top level
+    top_actions_dir: Path | None  # actions_dir of the top level, whatever place is selected
     sources: dict[str, str]
     loaded: list[dict]
 
@@ -197,8 +198,8 @@ class Settings:
         for name, items in self.places.items():
             if items["actions_dir"] is not None:
                 found.setdefault(items["actions_dir"], name)
-        if self.actions_dir is not None:
-            found.setdefault(self.actions_dir, self.place)
+        if self.top_actions_dir is not None:
+            found.setdefault(self.top_actions_dir, None)
         return found
 
     def directory(self) -> Path:
@@ -276,4 +277,5 @@ def resolve(
         effective = {**effective, "actions_dir": Path(directory).expanduser().absolute()}
         sources["actions_dir"] = "--dir"
     return Settings(**effective, place=selected, default_place=values["default_place"],
-                    places=filled, sources=sources, loaded=loaded)
+                    places=filled, top_actions_dir=top["actions_dir"], sources=sources,
+                    loaded=loaded)

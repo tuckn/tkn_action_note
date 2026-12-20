@@ -59,9 +59,12 @@ def scan(root: Path, skipped: list[dict]):
                     yield note
 
 
-def find(
+def matching(
     root: Path, *, repo=None, statuses=None, open_only=False, next_by=None, note_id=None, text=None
-) -> dict:
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """The notes under root that pass the filters: those that name the repository in
+    "repositories" (or all of them, without --repo), those that only have it in the title,
+    and the files that could not be read."""
     skipped = []
     direct, indirect = [], []
     for note in scan(root, skipped):
@@ -82,24 +85,37 @@ def find(
             direct.append(row)
         elif repo.casefold() in title.casefold():
             indirect.append(row)
+    return direct, indirect, skipped
+
+
+def find(root: Path, **filters) -> dict:
+    direct, indirect, skipped = matching(root, **filters)
     notes = direct + indirect
     return {"count": len(notes), "notes": notes, "skipped": skipped}
 
 
 def find_everywhere(settings: Settings, **filters) -> dict:
-    """find over the folder of every place, each note with the name of its place."""
+    """find over the folder of every place, each note with the name of its place.
+
+    A file reached through two places (the same folder written in two ways, or one folder
+    inside another) is listed once, under the first of them. Notes that name the repository
+    come before notes that only have it in the title, whatever place they are in.
+    """
     folders = settings.every_directory()
     if not folders:
         settings.directory()  # raises with how to set a place
-    total = {"count": 0, "notes": [], "skipped": []}
+    seen = set()
+    direct, indirect, skipped = [], [], []
     for folder, place in folders.items():
-        found = find(folder, **filters)
-        for row in found["notes"]:
-            row["place"] = place
-        total["notes"] += found["notes"]
-        total["skipped"] += found["skipped"]
-    total["count"] = len(total["notes"])
-    return total
+        for rows, kept in zip(matching(folder, **filters), (direct, indirect, skipped), strict=True):
+            for row in rows:
+                actual = Path(row["path"]).resolve()
+                if actual in seen:
+                    continue
+                seen.add(actual)
+                kept.append(row if kept is skipped else {**row, "place": place})
+    notes = direct + indirect
+    return {"count": len(notes), "notes": notes, "skipped": skipped}
 
 
 def locate(settings: Settings, path: str | None, note_id: UUID | None) -> Note:

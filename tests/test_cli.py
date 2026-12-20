@@ -228,6 +228,22 @@ class CliTests(unittest.TestCase):
                          {"notes": str(first), "project-x": str(second)})
         for extra in (("--dir", "px"), ("--place", "notes")):
             self.cli("find", "--all-places", *extra, code=2)
+        # The folder of the top level is searched too, a file reached twice is listed once, and
+        # a note that names the repository comes before one that only has it in the title.
+        old = self.cwd / "old"
+        (self.cwd / "meta2.json").write_text('{"generator": "x", "repositories": ["日本語の題"]}',
+                                             encoding="utf-8")
+        named = Path(self.cli("new", "--meta", "meta2.json", "--title", "別の題", *created,
+                              "--dir", old, "--write")["path"])
+        overlap = self.root / "overlap.yaml"
+        overlap.write_bytes(
+            b'schema_version: "1.2.0"\nactions_dir: old\nplaces:\n'
+            b"  again:\n    actions_dir: notes/../notes\n  inside:\n    actions_dir: notes/2026\n")
+        everywhere = self.cli("--config", overlap, "find", "--all-places", "--repo", "日本語の題")
+        self.assertEqual([(row["place"], Path(row["path"]).name) for row in everywhere["notes"]],
+                         [(None, named.name), ("notes", first.name), ("project-x", second.name)])
+        self.assertEqual(everywhere["count"], 3)
+
         # A workspace file changes one item of a place and the default; the rest stays.
         self.local.parent.mkdir(parents=True)
         self.local.write_bytes(
