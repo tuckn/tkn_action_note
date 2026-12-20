@@ -3,7 +3,8 @@
 import re
 
 HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
-FENCE = re.compile(r"^ {0,3}(\x60{3,}|~{3,})")
+# Any indentation: a fence nested in a list item hides its lines too.
+FENCE = re.compile(r"^\s*(\x60{3,}|~{3,})")
 TASK = re.compile(r"^\s*[-*+] +\[([ xX])\]\s+(.+)$")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -15,23 +16,31 @@ class Body:
         self.visible = {}
         self.proposal = False
         fence = None
+        comment = False
         for i, line in enumerate(self.lines):
             line = line.rstrip("\r\n")
             if fence:
                 if fence.fullmatch(line):
                     fence = None
                 continue
+            if comment:  # inside <!-- ... -->: nothing there is a heading, a task or a record
+                comment = "-->" not in line
+                continue
             if match := FENCE.match(line):
                 marker = match[1]
-                fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+                fence = re.compile(r"\s*" + marker + marker[0] + r"*[ \t]*")
                 continue
+            if "<!--" in line:
+                comment = "-->" not in line.rsplit("<!--", 1)[1]
+                if comment or line.lstrip().startswith("<!--"):
+                    continue
             if re.match(r"^ {0,3}>[ \t]*\[!ai-proposal\]", line, re.IGNORECASE):
                 self.proposal = True
             if match := HEADING.fullmatch(line):
                 self.headings[i] = (len(match[1]), match[2])
             elif line.strip() and not line.lstrip().startswith(">"):
                 self.visible[i] = line
-        self.unclosed = fence is not None
+        self.unclosed = fence is not None or comment
 
     def section(self, name: str) -> tuple[int, int]:
         start, end = -1, len(self.lines)
@@ -78,7 +87,7 @@ class Body:
     def append(self, day: str, record: str, newline: str, final_newline: bool) -> str:
         start, end = self.section("Log")
         if self.unclosed:
-            raise ValueError("閉じていないコードブロックがあります")
+            raise ValueError("閉じていないコードブロックかHTMLコメントがあります")
         if end != len(self.lines):
             raise ValueError("Log の後に別の区分があります。末尾の Log を確認してください")
 

@@ -6,7 +6,7 @@ from itertools import product
 from pathlib import Path
 from unittest import mock
 
-from tkn_action_note import console, editing
+from tkn_action_note import console, editing, storage
 from tkn_action_note.create_note import TEMPLATE
 from tkn_action_note.markdown import Body
 from tkn_action_note.notes import Note
@@ -172,12 +172,47 @@ class EditingTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.path.write_bytes(FRONT.encode())
         with (
-            mock.patch.object(Path, "replace", side_effect=PermissionError),
+            mock.patch.object(storage, "replace_file", side_effect=PermissionError),
             self.assertRaises(PermissionError),
         ):
             self.edit(**LOG)
         self.assertEqual(self.path.read_bytes(), FRONT.encode())
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_a_note_renamed_just_before_the_write_is_not_created_again(self):
+        # Someone renames the note between the last check and the replace: the old name stays free.
+        self.path.write_bytes(FRONT.encode())
+        moved = self.path.with_name("改名した.md")
+        temp = self.path.with_name("temp.tmp")
+        temp.write_bytes(b"new content")
+        self.path.rename(moved)
+        with self.assertRaisesRegex(ValueError, "なくなりました"):
+            storage.replace_file(temp, self.path)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(moved.read_bytes(), FRONT.encode())
+        # The usual case: the note is replaced and the temporary file is gone.
+        storage.replace_file(temp, moved)
+        self.assertEqual(moved.read_bytes(), b"new content")
+        self.assertEqual(list(self.path.parent.iterdir()), [moved])
+
+    def test_nested_fences_and_html_comments_are_not_read_as_the_note(self):
+        body = (
+            "\n## 3. Gaps & Actions\n\n- [ ] 本当の作業\n\n### 判断待ち\n\n- [ ] 本当の問い\n"
+            "    - 例：\n\n      ```markdown\n      - [x] 例の中のチェック\n      ```\n\n"
+            "<!-- - [x] コメントの中のチェック -->\n"
+            "\n## 4. Notes\n\n<!--\n## 5. Log\n\n### 2026-01-01\n\n- DONE (x): 古い行。根拠: x\n-->\n"
+        )
+        shown = Body(body).show(5)
+        self.assertEqual(shown["decisions"], {"unchecked": ["本当の問い"], "checked": []})
+        self.assertEqual(shown["tasks"], ["本当の作業"])
+        self.assertEqual(shown["log"], [])
+        self.path.write_bytes((FRONT + body).encode())
+        self.edit(**LOG, date="2025-12-31")
+        text = self.path.read_text(encoding="utf-8")
+        self.assertTrue(text.endswith("-->\n\n## 5. Log\n\n### 2025-12-31\n\n" + ROW + "\n"), text[-200:])
+        self.path.write_bytes((FRONT + "\n## 5. Log\n\n<!-- 閉じていない\n").encode())
+        with self.assertRaisesRegex(ValueError, "HTMLコメント"):
+            self.edit(**LOG)
 
     def test_ambiguous_target(self):
         for text in (
