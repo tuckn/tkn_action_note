@@ -172,6 +172,11 @@ class CreateActionNoteTest(unittest.TestCase):
                          "search-genai-chats", "create-ai-answer-note", "format-action-note"):
                 self.assertNotIn(name, text, f"{doc.name} names {name}")
 
+    def test_the_skill_folder_carries_the_license(self):
+        root = SKILL.parents[1] / "LICENSE"
+        self.assertIn(b"MIT License", root.read_bytes())
+        self.assertEqual((SKILL / "LICENSE").read_bytes(), root.read_bytes())
+
     def test_accepts_each_priority_and_stops_on_another(self):
         for value in ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional"):
             code, result = self.run_script({**META, "priority": value})
