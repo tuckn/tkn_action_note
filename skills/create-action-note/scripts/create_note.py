@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import uuid
@@ -32,7 +33,13 @@ from pathlib import Path
 SCHEMA_VERSION = "1.6.0"
 MAX_FILE_NAME_BYTES = 200
 MAX_TAGS = 5
-TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "body.md"
+HERE = Path(__file__).resolve().parent
+if HERE.name == "scripts":  # standalone Skill
+    TEMPLATE = HERE.parent / "templates" / "body.md"
+elif HERE.parent.name == "src":  # source checkout / editable installation
+    TEMPLATE = HERE.parents[1] / "skills" / "create-action-note" / "templates" / "body.md"
+else:  # wheel
+    TEMPLATE = HERE / "resources" / "body.md"
 STATUSES = ("NotStarted", "Waiting", "InProgress", "OnHold", "Completed", "Done", "Closed")
 PRIORITIES = ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional")
 NEXT_BY = ("user", "ai")
@@ -83,18 +90,21 @@ def same_file(a: Path, b: Path) -> bool:
 def write_new(path: Path, text: str) -> None:
     """Create path with text (UTF-8, LF). Never overwrites, and leaves no partial file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("x", encoding="utf-8", newline="\n")
+    temp = path.with_name(f".{uuid.uuid4()}.tmp")
+    handle = temp.open("x", encoding="utf-8", newline="\n")
     try:
         try:
             handle.write(text)
         finally:
             handle.close()  # may fail too (a full disk): the file is removed below either way
-    except BaseException:
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        raise
+        # Publish only complete files. Windows rename and POSIX link both fail
+        # if another writer has already taken the name.
+        if os.name == "nt":
+            temp.rename(path)
+        else:
+            os.link(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def quote(value: str) -> str:
@@ -247,17 +257,16 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
     return result, render_frontmatter(fields) + "\n" + body
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--dir", required=True, help="folder to create the note in")
+def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--meta", required=True, help="JSON with generator, description, status, repositories, ...")
     parser.add_argument("--title", required=True, help="title of the note (no date); also the file name")
     parser.add_argument("--body", help="Markdown body without frontmatter; default is the body template")
     parser.add_argument("--created", help="created/updated time, e.g. 2026-12-09T08:00:00+09:00; default is now")
     parser.add_argument("--write", action="store_true", help="write the note; without this, only print the plan")
     parser.add_argument("--report", help="also write the result JSON here (a file that does not exist yet)")
-    args = parser.parse_args(argv)
 
+
+def create(args: argparse.Namespace, *, dry_run: bool = False) -> dict:
     result, content = build(args)
     report = Path(args.report) if args.report else None
     if report and report.exists():
@@ -266,25 +275,33 @@ def main(argv: list[str] | None = None) -> int:
     elif report and result["path"] and same_file(report, Path(result["path"])):
         result.setdefault("errors", []).append("--report must not be the note itself")
         report, content = None, None
-    if content is not None and args.write:
+    if content is not None and args.write and not dry_run:
         path = Path(result["path"])
         try:
             write_new(path, content)
             result["written"] = True
         except (OSError, ValueError) as exc:  # ValueError: text that is not valid Unicode (a lone surrogate)
             result.setdefault("errors", []).append(f"cannot write the note: {exc}")
-    if report:
+    if report and not dry_run:
         # The note may already be written: say so in the printed result even when the report cannot be.
         try:
             write_new(report, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         except (OSError, ValueError) as exc:
             result.setdefault("errors", []).append(f"cannot write --report: {exc}")
     printed = dict(result)
-    if content is not None and not args.write:
+    if content is not None and (not args.write or dry_run):
         printed["content"] = content
+    return printed
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dir", required=True, help="folder to create the note in")
+    add_arguments(parser)
+    printed = create(parser.parse_args(argv))
     sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(printed, ensure_ascii=False, indent=2))
-    return 2 if "errors" in result else 0
+    return 2 if "errors" in printed else 0
 
 
 if __name__ == "__main__":

@@ -5,8 +5,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
+from unittest import mock
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "create-action-note"
 SCRIPT = SKILL / "scripts" / "create_note.py"
@@ -41,7 +41,7 @@ class CreateActionNoteTest(unittest.TestCase):
         if body is not None:
             (self.root / "body.md").write_bytes(("\ufeff" + body.replace("\n", "\r\n")).encode("utf-8"))
             args += ["--body", str(self.root / "body.md")]
-        proc = subprocess.run(args, capture_output=True, encoding="utf-8")
+        proc = subprocess.run(args, check=False, capture_output=True, encoding="utf-8")
         return proc.returncode, json.loads(proc.stdout)
 
     def test_dry_run_prints_the_note_without_writing(self):
@@ -165,6 +165,9 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertGreaterEqual(len(read), 6)
         for doc in read:
             text = doc.read_text(encoding="utf-8")
+            # The name of this tool and of its own settings folder are not the author's environment.
+            for own in ("tkn-action-note", "tkn_action_note", ".tkn/action_note"):
+                text = text.replace(own, "")
             for name in ("TknVault", "Vault", "tkn", "Tkn", "TknFHS", "Action Note Spec", "共通規約",
                          "search-genai-chats", "create-ai-answer-note", "format-action-note"):
                 self.assertNotIn(name, text, f"{doc.name} names {name}")
@@ -234,7 +237,7 @@ class CreateActionNoteTest(unittest.TestCase):
         cp932.write_bytes("本文\n".encode("cp932"))
         for meta, body, part in ((utf16, None, "cannot read --meta"), (good, cp932, "cannot read the body")):
             extra = ["--body", str(body)] if body else []
-            proc = subprocess.run([*args, "--meta", str(meta), *extra, "--write"], capture_output=True, encoding="utf-8")
+            proc = subprocess.run([*args, "--meta", str(meta), *extra, "--write"], check=False, capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 2, proc.stderr)
             result = json.loads(proc.stdout)
             self.assertIn(part, " ".join(result["errors"]))
@@ -254,7 +257,7 @@ class CreateActionNoteTest(unittest.TestCase):
         # A lone surrogate comes out of json.loads("\ud800") and cannot be written as UTF-8.
         (self.root / "meta.json").write_text('{"generator": "Codex", "description": "x\\ud800"}', encoding="utf-8")
         proc = subprocess.run([sys.executable, str(SCRIPT), "--dir", str(self.out), "--title", "題", "--meta",
-                               str(self.root / "meta.json"), "--write"], capture_output=True, encoding="utf-8")
+                               str(self.root / "meta.json"), "--write"], check=False, capture_output=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 2, proc.stderr)
         result = json.loads(proc.stdout)
         self.assertIn("cannot write the note", " ".join(result["errors"]))
@@ -280,9 +283,11 @@ class CreateActionNoteTest(unittest.TestCase):
                 raise OSError(28, "No space left on device")
 
         real_open = Path.open
-        with mock.patch.object(Path, "open", lambda self, *a, **k: FullDisk(real_open(self, *a, **k))):
-            with self.assertRaises(OSError):
-                module.write_new(target, "text\n")
+        with (
+            mock.patch.object(Path, "open", lambda self, *a, **k: FullDisk(real_open(self, *a, **k))),
+            self.assertRaises(OSError),
+        ):
+            module.write_new(target, "text\n")
         self.assertFalse(target.exists())
         module.write_new(target, "text\n")  # the name is free again
         self.assertEqual(target.read_bytes(), b"text\n")
@@ -298,7 +303,7 @@ class CreateActionNoteTest(unittest.TestCase):
 
         def git(*args):
             proc = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c",
-                                   "core.autocrlf=false", *args], cwd=self.root, capture_output=True, encoding="utf-8")
+                                   "core.autocrlf=false", *args], cwd=self.root, check=False, capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             return proc.stdout
 

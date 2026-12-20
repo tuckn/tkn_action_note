@@ -1,0 +1,6 @@
+schema_version: "1.0.0"
+
+# 例にあるパスを自分の置き場所に置き換えてください。
+# actions_dir: 'C:\path\to\actions'
+actions_dir:
+year_folders: false

@@ -6,3 +6,7 @@ __pycache__/
 .mypy_cache/
 /.tkn/
 /.local/
+/dist/
+/build/
+*.egg-info/
+/.tmp/

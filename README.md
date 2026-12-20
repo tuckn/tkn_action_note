@@ -1,46 +1,275 @@
-# tkn_action_note
+# Tkn Action Note — 作業の決定と現在地をMarkdownに記録するCLIとSkill
 
-作業の決定・現状を、Actionノート（Frontmatter付きのMarkdown）に記録するための、AIエージェント用のSkillを置くリポジトリです。
+`tkn-action-note` は、作業ごとに1つのActionノートを作り、現在地の検索や決定の追記を行うCLIです。
+Actionは先頭にYAMLの項目（Frontmatter）を持つMarkdownです。Claude Code・Codex・GitHub Copilot・Antigravityなどで同じファイルを読み書きでき、会話を切り替えても、手元に決定と根拠が残ります。
 
-Actionノートは、1つの作業の決定・現状の正本です。
-Claude Code・Codex・GitHub Copilot・Antigravityなど、どのAIエージェントも同じActionノートを読み書きします。
-作業の進捗と結果を、1つのAIアプリの会話やメモリーに閉じ込めず、自分の手元のMarkdownとして持つための仕組みです。
+例えば、`show` の出力から、次に動く人と作業を確認できます（抜粋）。
 
-- タスク管理のサービスやUIは要りません。要るのは、Markdownを置くフォルダと、Skillを読めるAIエージェントです。
-- Actionノートは、ノートを集めるフォルダ（Obsidianの保管庫など）にも、個別のプロジェクトの作業フォルダにも置けます。置き場所は、作業フォルダの指示書（`AGENTS.md` など）で決めます。
-- Actionノートには、次に動くのが本人かAIか（`nextBy`・`nextStep`）、本人の判断を待つこと（判断待ち）、決定・実施・確認の記録（`Log`。根拠の会話のIDを添える）を書きます。
+```text
+status=InProgress
+nextBy=ai
+nextStep=手順を試す
+```
 
-今は非公開です。公開できる形に整えている途中です。AIエージェントが読む手順は、作者の環境を名指ししません。Skillの `README.md`（生い立ちと決まりの経緯）には、作者の環境（TknVault）の事情が残っています。
+初めて使うときは「使い方」を順に進めてください。詳しい条件は[コマンド一覧](#コマンド一覧)、変更点は[CHANGELOG](CHANGELOG.md)から確認できます。
+AIエージェント用の[Skillだけを使う](#skillだけを使う)こともできます。
 
-## 構成
+## 使い方
+
+### インストールする
+
+Python 3.11以上とuvを使います。Windowsを主な対象としています。ターミナルで、このリポジトリを取得したフォルダに移り、次を実行します。
+
+```shell
+uv tool install .
+```
+
+別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
+`tkn-action-note 0.1.0` と表示されれば、この版を使えます。
+
+```shell
+tkn-action-note --version
+tkn-action-note --help
+```
+
+### 置き場所を決める
+
+`config init`・`log`・`set` は実行すると書き込みます。`--dry-run` を付ければ差分だけ確認できます。
+**`new` でノートを作るときは `--write` が必要です。** `--report` を指定した場合、レポートは `--write` がなくても保存します。`--dry-run` があればどちらも書きません。
+
+```shell
+tkn-action-note config init
+```
+
+表示された `path` のファイルを開き、`actions_dir` に置き場所を書きます。
+次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
+
+```yaml
+schema_version: "1.0.0"
+actions_dir: ~/actions
+year_folders: true
+```
+
+```shell
+tkn-action-note where
+```
+
+`actions_dir` の絶対パスと `year_folders=true` を確かめます。ここではまだActionのフォルダを作りません。
+
+### 最初のノートを作る
+
+作業フォルダに次の内容で `meta.json` をUTF-8で保存します。`generator` は作成者に合わせてください。
+
+```json
+{
+  "generator": "Example",
+  "status": "InProgress",
+  "repositories": ["example-repo"],
+  "nextBy": "ai",
+  "nextStep": "手順を試す"
+}
+```
+
+まず作成先と本文を確認し、次に同じ引数に `--write` を付けます。
+
+```shell
+tkn-action-note new --meta meta.json --title "手順を確認する" --dry-run
+tkn-action-note new --meta meta.json --title "手順を確認する" --write
+tkn-action-note find --repo example-repo --open
+```
+
+`written=true` と表示され、`~/actions/<作成した年>/<作成日8桁> 手順を確認する.md` が一覧に出れば成功です。
+本文には[ひな形](skills/create-action-note/templates/body.md)の案内文が残ります。不要な案内文を消し、必要な項目を書いてください。
+
+### 作業を再開して記録する
+
+以下の例の `"<パス>"` は一覧の `path` に置き換えます。実際に確認した結果と、その根拠を記録し、次の作業を更新します。
+
+```shell
+tkn-action-note show "<パス>"
+tkn-action-note log "<パス>" --kind CHECKED --actor Example --text "手順どおりに実行できた" --basis "試験記録 123"
+tkn-action-note set "<パス>" --next-by user --next-step "公開の可否を決める"
+tkn-action-note show "<パス>" --log-lines 1
+```
+
+最後に `nextBy=user` と、最新の `log[0].line` を確認します。
+終了時は[状態を変える](#状態を変える)手順で、終了日と現在地を一緒に更新できます。
+
+## コマンド一覧
+
+| 目的 | コマンド | ファイルへの変更 |
+| --- | --- | --- |
+| [設定を作る](#設定を作る) | `config init` | ユーザー設定を新規作成 |
+| [設定元を調べる](#設定元を調べる) | `config list` | なし |
+| [置き場所を確認する](#設定元を調べる) | `where` | なし |
+| [Actionを作る](#actionを作る) | `new --meta … --title …` | `--write` で作成。`--report` で別途保存 |
+| [候補を探す](#候補を探す) | `find` | なし |
+| [現在地を読む](#現在地を読む) | `show <ノート>` | なし |
+| [記録を足す](#記録を足す) | `log <ノート>` | 記録を1行追加 |
+| [状態を変える](#状態を変える) | `set <ノート>` | 状態や次の作業を更新し、必要な場合は記録も追加 |
+
+### 共通の出力と安全条件
+
+- 標準出力はUTF-8の `項目=値` の一覧です。本文と差分は複数行で表示します。自動処理には `--json` を指定します。成功・失敗とも結果は1つのJSONオブジェクトです。
+- JSONではノートの項目にFrontmatterの名前（`nextBy`・`noteId` など）、設定にYAMLの名前（`actions_dir` など）を使います。未設定は `null`、件数は整数、`written` などは真偽値です。
+- 終了コードは成功が0、停止が2です。停止理由は `errors` の文字列配列に入ります。ログは標準エラーに出ます。`-q` / `--quiet` はエラーのみ、`-v` / `--verbose` は診断も表示します。併用はできません。
+- `--dry-run` は入力を読み、メモリー上で差分（`diff`）を計算します。設定・ノート・フォルダ・レポートを作成、更新しません。時刻や新規UUIDは実行ごとに決まります。
+- CLIはファイルに直接アクセスし、外部APIや生成AIの呼び出し、認証、課金を行いません。同期フォルダやネットワーク上のファイルでは、OSや同期サービスが通信する場合があります。データベース、状態ファイル、検索キャッシュは持ちません。
+
+## 設定
+
+### 設定を作る
+
+```shell
+tkn-action-note config init --dry-run
+tkn-action-note config init
+```
+
+[見本](src/tkn_action_note/resources/config.example.yaml)を `~/.tkn/action_note/config.yaml` に作り、絶対パスを表示します。見本と同じなら `unchanged`、内容が違えば終了コード2で止まり、どちらも上書きしません。`--config`・`--dir` は使えません。
+
+### 設定元を調べる
+
+```shell
+tkn-action-note config list --json
+tkn-action-note where --dir ./actions
+tkn-action-note where --config ./other.yaml
+```
+
+最後の例では別途用意した `other.yaml` を重ねます。次の順で、後に指定した項目が優先されます。
+
+1. CLIの既定値
+2. ユーザーの `~/.tkn/action_note/config.yaml`
+3. 実行したフォルダの `./.tkn/action_note/config.yaml`
+4. `--config <ファイル>`
+5. 今回だけの `--dir <フォルダ>`（作成スクリプトと共通の引数で、`actions_dir` に対応）
+
+ホームで実行すると2と3はユーザー設定として1回だけ読みます。2と3はファイルがなければ省きます。4が見つからないときや、どれかのファイルに未知・重複した項目、不正な型や版があるときは止まります。
+各ファイルを個別に検証し、指定のない項目を下位から引き継ぎます。
+
+| 項目 | 既定値と効果 |
+| --- | --- |
+| `schema_version` | ファイルごとに必須。引用符付きの `"1.0.0"`。同じ `1.0.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
+| `year_folders` | `false`。`true` で `new` の作成先に作成年を足します。検索範囲には影響しません |
+
+`config list` と `where` は解決値と決定元の `sources`、読み込んだファイルと各版の `loaded`、実効版の `schema_version`、ユーザー設定先の `user_config` を表示します。
+`where` は置き場所が未設定なら直し方を示して停止します。フォルダの存在は検索時に確認します。
+
+## ノートの操作
+
+### Actionを作る
+
+```shell
+tkn-action-note new --dir ./actions --meta meta.json --title "説明を書く" --created 2026-12-09T08:00:00+09:00 --write --report result.json --json
+```
+
+`--dir` を渡すと年の設定にかかわらずその直下に作ります。省くと設定を使い、年は `--created` の日付（既定は現在）から決めます。作成時に足りないフォルダを作ります。
+`--body <ファイル>` でFrontmatterと先頭のタイトル見出しを含まない本文を指定できます。メタデータ、ファイル名、日時の制約は[Skillの「新しく作る」](skills/create-action-note/SKILL.md#新しく作る)と共通です。
+
+`--json` で既存スクリプトと同じ `written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を返します。作成予定の本文は `content` に入ります。明示的な `--dry-run` では差分と、レポート指定時の `reportDiff` も出ます。
+ノートもレポートも既存ファイルを上書きしません。レポートの書き込みだけに失敗すると終了コード2でも `written=true` になります。再実行前にノートを確認してください。
+
+### 候補を探す
+
+```shell
+tkn-action-note find --repo example-repo --status Waiting --status InProgress --next-by user --json
+tkn-action-note find --open --text 手順
+```
+
+置き場所とその下の `.md` を検索します。`--repo` は `repositories` の要素と一致したものを先に、次に `title` に含むものを返します。各群ではフォルダごとにファイル名順で、直下からサブフォルダへ進みます。
+`--text` は題か説明の部分一致です。どちらも英字の大小を区別しません。複数の `--status` はいずれかに一致、他の条件はすべてに一致するものを残します。`--open` は終了済みを除きます。`--note-id <UUID>` も使えます。
+
+`count` は該当件数、`notes` は `path`・`title`・`status`・`nextBy`・`nextStep`・`updated`・`noteId`・`repositories` の一覧です。
+読めないファイルや `type` が `action` 以外のファイルは `skipped` にパスと理由を残し、検索を続けます。0件や読み飛ばしがある場合も検索自体が完了すれば終了コードは0です。
+
+### 現在地を読む
+
+```shell
+tkn-action-note show "<パス>" --log-lines 5
+tkn-action-note show --note-id 12345678-1234-4234-8234-123456789abc --json
+```
+
+`show`・`log`・`set` はパス、`--note-id`、または両方を受け取ります。UUIDは `find` の値に置き換えます。既存のパスだけなら置き場所の設定は不要です。
+指定したパスにファイルがなければ、併せて渡したIDで探し直し、1件に決まったファイルを読み直します。探し直すIDがない場合、該当が0件か複数件の場合、既存のパスとIDが一致しない場合は書きません。古いActionにIDがない場合は `find` でパスを確認します。
+
+`show` は一覧の項目に加えて、判断待ちの未チェックとチェック済み（`decisions.unchecked`・`decisions.checked`）、他の未チェック作業（`tasks`）、最近の記録（`log` の `date` と `line`、既定5件、0で省略）を表示します。
+差分案のブロックは `hasProposal` で存在を示し、引用やコードフェンス内の候補は現在地に含めません。
+
+### 記録を足す
+
+```shell
+tkn-action-note log "<パス>" --kind DECIDED --actor user --text "公開を延期する" --basis "会話 123" --date 2026-12-09 --dry-run
+```
+
+`--dry-run` を外すと、`Log` の該当日（既定はローカルの今日）の末尾に1行足します。日付の見出しがなければ日付順に入れます。`Log` がなければ本文の最後に作ります。以前の記録は移動しません。
+`--kind` は `DECIDED`・`DONE`・`CHECKED` です。本人の決定を表す `DECIDED` の主体は `user` または `user, via <処理名>` に限ります。結論・主体・根拠は各1行です。毎回追記するため、再試行前に `show` で重複を確認してください。
+
+### 状態を変える
+
+```shell
+tkn-action-note set "<パス>" --next-by= --next-step=
+tkn-action-note set "<パス>" --status Completed --completed 2026-12-10 --actor Example --basis "試験記録 124" --dry-run
+```
+
+`--next-by` は `user`・`ai`、`--next-step` は1行です。空を渡すと解除します。この2項目だけなら記録を足しません。値が同じなら `unchanged` で終了します。
+`--status` を変更する場合は、同時に追加する `DONE` のために `--actor` と `--basis` を指定します。変更した項目と前後の値は自動で記録します。
+
+- 未終了の状態は `NotStarted`・`Waiting`・`InProgress`・`OnHold` です。開始日は推測しません。
+- `Completed`・`Done`・`Closed` にすると次の作業を解除します。終了した状態で次の作業を指定すると止まります。
+- 終了時には既存の `completed` を優先し、未設定なら `--completed` の日付か時差付き日時、省略時は現在日時を入れます。未終了に戻すと `completed` を解除します。
+
+### 書き込みの保護と制限
+
+`log` と `set` は変更時に `updated` を更新し、`reviewStatus` を `unreviewed` にします。`draft` は維持します。`record` には追加する行、`written` には書き込みの有無が入ります。
+
+他の編集ツールによる書式を残すため、YAMLは項目の位置と値を読むために使い、対象の行だけを差し替えます。UTF-8のBOM、LF・CRLF、末尾改行の有無を保ちます。対象が複数行にまたがるなど、変更位置が曖昧な場合は止まります。
+同じフォルダで一時ファイルを完成させ、元の内容を再照合した直後に置き換えます。競合で止まったら、最新のノートを読み直し、差分を確認してください。エディターをロックする機能はありません。
+
+Gitの履歴や未コミットの変更の確認、判断待ちの削除、本人がその場にいない処理での差分案の作成はCLIの対象外です。AIの編集範囲と根拠の書き方は[記録の決まり](skills/create-action-note/references/records.md)に従います。
+
+## Skillだけを使う
+
+`skills/create-action-note/` をエージェントのSkillの置き場所に写します。直下の `README.md` は配布不要です。CLIを入れていない環境でも、同梱スクリプトはPython 3.11以上の標準ライブラリだけで動きます。
+現行のSkillは、置き場所を本人や作業フォルダの指示書、利用者共通の指示書から決め、探し方や記録方法を文章で案内します。CLIの設定は自動で読みません。いつ記録するかはエージェントの指示書で決めます。
+
+作者の環境では `tkn-agent-harness` の `tools/deploy.py` が各エージェントへ配ります。正本の修正は配り直すまで配布先に反映されません。
+
+## 更新と開発
+
+取得したリポジトリを更新後、直下でCLIを入れ直します。既存ノートの一括移行は不要です。
+
+```shell
+uv tool install . --reinstall
+tkn-action-note --version
+```
+
+### 構成
 
 | パス | 内容 |
 | --- | --- |
-| [skills/create-action-note/](skills/create-action-note/) | Skillの正本。`SKILL.md`（手順）、`references/`（Actionノートの書き方の正本）、`templates/body.md`（本文のひな形）、`scripts/create_note.py`（Actionノートを作るスクリプト） |
-| [skills/create-action-note/README.md](skills/create-action-note/README.md) | Skillの生い立ち、決まりの経緯、処理の流れの図、依存するもの。AIエージェントへは配らない |
-| [tests/](tests/) | スクリプトと、Skillの中のリンクのテスト |
+| [src/tkn_action_note/](src/tkn_action_note/) | CLI、設定、検索、MarkdownとFrontmatterの編集、ファイル操作。YAMLの読み取りにはPyYAMLを使用 |
+| [pyproject.toml](pyproject.toml)・[uv.lock](uv.lock) | コマンドの入口、依存関係と開発環境の固定 |
+| [skills/create-action-note/](skills/create-action-note/) | Skillの正本。[手順](skills/create-action-note/SKILL.md)、[ノートの形](skills/create-action-note/references/action-format.md)、本文のひな形、単独で動く作成スクリプト |
+| [SkillのREADME](skills/create-action-note/README.md) | 生い立ち、決まりの経緯、処理の流れの図、依存するもの |
+| [tests/](tests/) | 既存スクリプト、Skillのリンク、単体・CLI・一連の操作のテスト |
 | [CHANGELOG.md](CHANGELOG.md) | 変更の記録 |
 
-## 使う
+### テストとビルド
 
-Skillのフォルダ `skills/create-action-note/` を、AIエージェントのSkillの置き場所へ写します（直下の `README.md` は写さなくてかまいません）。
+リポジトリの直下で実行します。
 
-作者の環境では、リポジトリ `tkn-agent-harness` の `tools/deploy.py` が、このリポジトリのcloneから各AIエージェントの置き場所へ配ります。
-このリポジトリでSkillを直しても、配り直すまで、配った先の写しは前のままです。
-
-AIエージェントがいつActionノートを探し、いつ記録するか（きっかけ）は、Skillではなく、AIエージェントの指示書に書きます。
-作者の環境では、`tkn-agent-harness` のグローバルの指示書の節にあります。
-
-Actionノートを作るスクリプトは、Python 3.11以上の標準ライブラリだけで動きます。引数と止める条件は、[SKILL.md](skills/create-action-note/SKILL.md) の「新しく作る」にあります。
-
-## テスト
-
-```powershell
-python -m unittest discover -s tests
+```shell
+uv sync --locked
+uv run python -m unittest discover -s tests
+uv run ruff check .
+uv build
 ```
+
+CLIのテストでは一時フォルダ内のホーム、作業フォルダ、架空のActionを使います。`config init` から作成・検索・読み取り・追記・状態更新までを確認します。
+`src/tkn_action_note/create_note.py` を直したらSkillの `scripts/create_note.py` にも写します。両者のバイト一致をテストします。本文はSkillの `templates/body.md` を正本とし、ビルド時にwheelの `resources/body.md` に収録します。配布物は `dist/` にできます。
 
 ## これから
 
-- 作者の環境（TknVault）への依存を減らす。AIが読む手順からは外した（2026-12-20）。残るのは、Skillの `README.md` の経緯と、Frontmatterの項目のうち作者のノートの体系に由来するもの（`activities`・`projects`・`objectives`・`roles`）。
-- 決定論的な処理（探す、`Log` に行を足す、現在地を直すなど）を、CLIと設定ファイル（`~/.tkn/tkn_action_note/`）へ移す。今は、CLIも設定ファイルもない。
-- 準備ができたら公開する。
+- CLIを利用できる環境向けに、Skillの手順をCLIと `~/.tkn/action_note/` の設定に合わせます。
+- 作者の環境への依存をさらに減らします。SkillのREADMEにある経緯と、作者のノートの体系に由来する `activities`・`projects`・`objectives`・`roles` の扱いが残っています。
+- 現在は非公開です。準備ができたら公開します。

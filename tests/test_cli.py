@@ -1,0 +1,293 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from tkn_action_note.config import RELATIVE, validate
+
+SCHEMA = 'schema_version: "1.0.0"\n'
+WHEN = "2025-12-31T23:59:59-05:00"
+NEW = ("new", "--meta", "meta.json", "--title", "日本語の題", "--created", WHEN)
+REASON = ("--actor", "Example", "--basis", "試験 123")
+LOG = ("--kind", "CHECKED", "--text", "確認した。", *REASON)
+
+
+def snapshot(root):
+    return {
+        p: (p.stat().st_mtime_ns, p.read_bytes()) if p.is_file() else None for p in root.rglob("*")
+    }
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.home = self.root / "home"
+        self.cwd = self.root / "work"
+        self.cwd.mkdir()
+        self.home.mkdir()
+        self.user = self.home / RELATIVE
+        self.local = self.cwd / RELATIVE
+        self.env = {**os.environ, "USERPROFILE": str(self.home), "HOME": str(self.home)}
+        self.exe = Path(sys.executable).with_name(
+            "tkn-action-note.exe" if os.name == "nt" else "tkn-action-note"
+        )
+        (self.cwd / "meta.json").write_bytes(
+            '{"generator":"Example","repositories":["見本"],"nextBy":"ai","nextStep":"確認"}'.encode()
+        )
+
+    def run_cli(self, *args, code=0, cwd=None):
+        proc = subprocess.run(
+            [self.exe, *args],
+            cwd=cwd or self.cwd,
+            env=self.env,
+            encoding="utf-8",
+            capture_output=True,
+            check=False,
+            timeout=20,
+        )
+        self.assertEqual(proc.returncode, code, (args, proc.stdout, proc.stderr))
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("\033", proc.stderr)
+        return proc
+
+    def cli(self, *args, **options):
+        return json.loads(self.run_cli(*args, "--json", **options).stdout)
+
+    def test_entry_point_and_output(self):
+        self.assertIn("--json", self.run_cli("--help").stdout)
+        self.assertIn("0.1.0", self.run_cli("--version").stdout)
+        proc = self.run_cli("config", "list")
+        self.assertIn(f"user_config={self.user}", proc.stdout)
+        self.assertIn("[INFO]", proc.stderr)
+        self.assertEqual(self.run_cli("-q", "config", "list").stderr, "")
+        self.assertIn("[DEBUG]", self.run_cli("config", "-v", "list").stderr)
+        self.assertIn("errors", self.cli("--quiet", "where", "-v", code=2))
+        self.assertIn("errors", self.cli("set", "--bad", code=2))
+        self.assertIn("[SUCCESS]", self.run_cli("config", "init").stderr)
+        self.assertIn("[ERROR]", self.run_cli("where", "-q", code=2).stderr)
+        self.assertIn("actions_dir", json.loads(self.run_cli("--json", "config", "list").stdout))
+
+    def test_no_implicit_writes(self):
+        original = snapshot(self.root)
+        self.assertIsNone(self.cli("config", "list")["actions_dir"])
+        for args in [("where",), ("find",), (*NEW, "--write"), ("show", "--note-id", str(uuid4()))]:
+            self.assertIn("--dir", self.cli(*args, code=2)["errors"][0])
+        self.cli("find", "--dir", "missing", code=2)
+        self.assertIn("schema_version", self.cli("config", "init", "--dry-run")["diff"])
+        self.assertEqual(snapshot(self.root), original)
+
+    def test_init_and_five_layers(self):
+        self.assertFalse(self.cli("config", "list")["year_folders"])
+        self.assertEqual(self.cli("config", "init")["path"], str(self.user))
+        self.assertTrue(self.user.read_bytes().startswith(SCHEMA.encode()))
+        self.assertEqual(self.cli("config", "init")["result"], "unchanged")
+        self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
+        orig = snapshot(self.root)
+        self.cli("config", "init", code=2)
+        self.assertEqual(snapshot(self.root), orig)
+        where = self.cli("where", cwd=self.home)
+        self.assertEqual(len(where["loaded"]), 1)
+        self.assertEqual(where["loaded"][0]["source"], "user")
+        self.assertEqual(where["actions_dir"], str(self.home / "notes"))
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes(b'actions_dir: relative\nschema_version: "1.0.9"\n')
+        where = self.cli("where")
+        self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
+        self.assertTrue(where["year_folders"])
+        self.assertEqual(where["schema_version"], "1.0.0")
+        self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
+        self.assertEqual(where["sources"], {"actions_dir": "workspace", "year_folders": "user"})
+        extra = self.root / "extra.yaml"
+        extra.write_bytes((SCHEMA + "actions_dir: extra\nyear_folders: false\n").encode())
+        where = self.cli("--config", extra, "where")
+        self.assertEqual(where["actions_dir"], str(self.cwd / "extra"))
+        self.assertFalse(where["year_folders"])
+        result = self.cli("config", "list", "--dir", "chosen", "--config", extra)
+        self.assertEqual(result["actions_dir"], str(self.cwd / "chosen"))
+        self.assertEqual(result["sources"], {"actions_dir": "--dir", "year_folders": "--config"})
+
+    def test_validation_before_merge(self):
+        self.cli("where", "--dir", "ok", "--config", "absent.yaml", code=2)
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes((SCHEMA + "actions_dir: good\n").encode())
+        for bad in (
+            "other: value",
+            "actions_dir: [bad]",
+            "year_folders: yes",
+            "actions_dir: 3",
+            "year_folders: 'false'",
+            "actions_dir: ''",
+            "year_folders: true\nyear_folders: false",
+        ):
+            self.user.write_bytes((SCHEMA + bad).encode())
+            self.assertIn(str(self.user), self.cli("find", "--dir", ".", code=2)["errors"][0])
+        for bad in (
+            "",
+            "1.0.0",
+            '"1.0"',
+            '"0.9.0"',
+            '"1.1.0"',
+            '"2.0.0"',
+            '"1.0.01"',
+            '"1.0.0-rc"',
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate("schema_version: " + bad if bad else "actions_dir: missing")
+        self.user.write_bytes(b"actions_dir: missing\n")
+        self.cli("config", "list", code=2)
+
+    def test_end_to_end(self):
+        self.cli("config", "init")
+        self.user.write_bytes((SCHEMA + "actions_dir: notes\nyear_folders: true").encode())
+        self.assertFalse(self.cli(*NEW)["written"])
+        self.assertFalse((self.cwd / "notes").exists())
+        new = self.cli(*NEW, "--write")
+        path = self.cwd / "notes" / "2025" / "20251231 日本語の題.md"
+        self.assertEqual(new["path"], str(path))
+        self.assertTrue(new["bodyFromTemplate"])
+        note_id = new["noteId"]
+        self.assertEqual(self.cli("find", "--repo", "見本")["notes"][0]["noteId"], note_id)
+        self.assertEqual(self.cli("show", "--note-id", note_id)["nextStep"], "確認")
+        self.cli("log", path, *LOG)
+        self.assertEqual(
+            self.cli("show", path)["log"][0]["line"],
+            "- CHECKED (Example): 確認した。根拠: 試験 123",
+        )
+        self.cli("set", path, "--status", "Completed", *REASON, "--completed", "2026-01-01")
+        show = self.cli("show", path)
+        self.assertEqual(
+            (show["status"], show["nextBy"], show["nextStep"]), ("Completed", None, None)
+        )
+        self.assertIn('completed: "2026-01-01"', path.read_text(encoding="utf-8"))
+        self.assertIn("DONE (Example)", show["log"][-1]["line"])
+        self.assertEqual(self.cli("find", "--open")["count"], 0)
+        self.cli("set", path, "--next-by", "ai", code=2)
+        self.cli(*NEW, "--write", code=2)
+
+    def test_dry_run_and_report(self):
+        args = (*NEW, "--dir", "direct", "--write", "--report", "out/result.json")
+        self.user.parent.mkdir(parents=True)
+        self.user.write_bytes((SCHEMA + "year_folders: true\n").encode())
+        original = snapshot(self.root)
+        preview = self.cli(*args, "--dry-run")
+        self.assertIn("+type: action", preview["diff"])
+        self.assertIn('"written": true', preview["reportDiff"])
+        self.assertEqual(snapshot(self.root), original)
+        result = self.cli(*args)
+        self.assertEqual(json.loads((self.cwd / "out/result.json").read_bytes()), result)
+        path = self.cwd / result["path"]
+        self.assertEqual(path.parent, self.cwd / "direct")
+        original = snapshot(self.root)
+        self.cli("show", path)
+        self.cli("find", "--dir", "direct")
+        self.assertIn("+- CHECKED", self.cli("log", path, *LOG, "--dry-run")["diff"])
+        self.assertIn(
+            '+status: "Done"',
+            self.cli("set", path, "--status", "Done", *REASON, "--dry-run")["diff"],
+        )
+        self.assertEqual(snapshot(self.root), original)
+
+    def test_change_current_step_and_validate_actor(self):
+        path = self.cwd / self.cli(*NEW, "--dir", ".", "--write")["path"]
+        original = snapshot(self.root)
+        self.cli("set", path, "--status", "OnHold", "--basis", "試験", code=2)
+        self.cli("log", path, "--kind", "DECIDED", *REASON, "--text", "結論", code=2)
+        self.assertEqual(snapshot(self.root), original)
+        result = self.cli("set", path, "--next-by=", "--next-step=")
+        self.assertIsNone(result["record"])
+        show = self.cli("show", path)
+        self.assertEqual((show["nextBy"], show["nextStep"], show["log"]), (None, None, []))
+
+    def test_report_errors_and_no_write_compatibility(self):
+        args = (*NEW, "--dir", "notes")
+        result = self.cli(*args, "--report", "plan.json")
+        self.assertFalse(result["written"])
+        self.assertIn("content", result)
+        self.assertFalse((self.cwd / "notes").exists())
+        self.assertNotIn("content", json.loads((self.cwd / "plan.json").read_bytes()))
+        self.assertFalse(self.cli(*args, "--report", "plan.json", "--write", code=2)["written"])
+        result = self.cli(*args, "--write", "--report", "meta.json/result.json", code=2)
+        self.assertTrue(result["written"])
+        self.assertTrue((self.cwd / result["path"]).is_file())
+
+    def test_rename_or_ambiguous(self):
+        note_id = self.cli(*NEW, "--dir", ".", "--write")["noteId"]
+        original = self.cwd / "20251231 日本語の題.md"
+        renamed = original.rename(self.cwd / "改名.md")
+        args = ("log", original, "--dir", ".", *LOG)
+        self.assertEqual(self.cli(*args, "--note-id", note_id)["path"], str(renamed))
+        self.assertFalse(original.exists())
+        duplicate = self.cwd / "複製.md"
+        duplicate.write_bytes(renamed.read_bytes())
+        before = snapshot(self.root)
+        self.cli(*args, code=2)
+        self.cli(*args, "--note-id", str(uuid4()), code=2)
+        self.cli(*args, "--note-id", note_id, code=2)
+        self.cli("set", renamed, "--note-id", str(uuid4()), "--next-by", "user", code=2)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_find_and_show_legacy(self):
+        year = self.cwd / "2020"
+        year.mkdir()
+        body = """## Gaps & Actions
+- [ ] 作業
+- [x] 終了
+~~~md
+## Log
+- [ ] 例
+~~~
+### 判断待ち
+- [ ] 問い
+- [X] 回答
+> [!ai-proposal]
+> - [ ] 候補
+## Notes
+- [ ] メモ
+## Log
+### 2020-01-01
+- DONE (Example): 先
+- DONE (Example): 後
+"""
+        front = "---\ntype: action\nstatus: Waiting\nnextBy: user\ndescription: 説明\n"
+        path = year / "日本語.md"
+        path.write_bytes((front + "title: 題\nrepositories: [例]\n---\n" + body).encode())
+        (self.cwd / "別名.md").write_bytes((front + "title: 例の調査\n---\n").encode())
+        (year / "別種.md").write_bytes(b"---\ntype: other\n---\n")
+        (year / "不正.md").write_bytes(b"---\ntype: [\n---\n")
+        (year / "文字.md").write_bytes(b"\xff")
+        args = (
+            "find",
+            "--dir",
+            ".",
+            "--repo",
+            "例",
+            "--next-by",
+            "user",
+            "--open",
+            "--status",
+            "Waiting",
+            "--status",
+            "InProgress",
+            "--text",
+            "説明",
+        )
+        result = self.cli(*args)
+        self.assertEqual([item["title"] for item in result["notes"]], ["題", "例の調査"])
+        self.assertEqual(len(result["skipped"]), 3)
+        self.assertIn("[WARNING]", self.run_cli(*args).stderr)
+        self.assertEqual(self.cli("find", "--dir", ".", "--text", "調査")["count"], 1)
+        self.assertEqual(self.cli("find", "--dir", ".", "--note-id", str(uuid4()))["count"], 0)
+        shown = self.cli("show", path, "--log-lines", "1")
+        self.assertIsNone(shown["noteId"])
+        self.assertEqual(shown["decisions"], {"unchecked": ["問い"], "checked": ["回答"]})
+        self.assertEqual(shown["tasks"], ["作業"])
+        self.assertTrue(shown["hasProposal"])
+        self.assertEqual(shown["log"], [{"date": "2020-01-01", "line": "- DONE (Example): 後"}])
+        self.assertEqual(self.cli("show", path, "--log-lines", "0")["log"], [])

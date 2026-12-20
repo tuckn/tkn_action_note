@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### ActionノートのCLI
+
+- `tkn-action-note` 0.1.0を追加した。Python 3.11以上とuvがあれば、リポジトリの直下で `uv tool install .` を実行して使える。既存のSkillはCLIを入れなくても使える。
+- PCごと・作業フォルダごとに置き場所と年別の保存を設定できる。`config init` で `~/.tkn/action_note/config.yaml` を作り、`actions_dir` を設定する。`config list` と `where` で設定元を確認できる。未設定なら `--dir` を指定する。
+- `new` でノートを作成し、`find`・`show` で現在地を確認できる。改名後も `noteId` で探せる。作成には従来のスクリプトと同じく `--write` が必要。自動処理で結果を受け取るときはCLIに `--json` を付ける。
+- `log`・`set` で記録や状態を更新すると、更新日時と確認状態も反映する。状態を変えるときは主体と根拠を指定する。書き込み前に `--dry-run` で差分を確認できる。既存ノートの一括変換は不要。
+
+### Skillと作成スクリプト
+
+- `SKILL.md` に、CLI `tkn-action-note` を使う手順を足した（本人の決定。決定論的な処理を、Skillの手順からCLIへ移すため）。CLIがあれば、探す・現在地を読む・`Log` に行を足す・現在地を直す・新しく作る、をCLIで行う。CLIがなければ、前と同じく手順を手で行う（止めない）。
+  - 置き場所の決め方に、設定（`~/.tkn/action_note/config.yaml` と、フォルダの `./.tkn/action_note/config.yaml`）を足した。順番は、本人の指示 → フォルダの指示書 → CLIの設定 → 利用者共通の指示書 → 本人に尋ねる。
+  - 判断待ちの項目を足す・消す、作業のチェックを付ける、本文を直す、はCLIにない（手で行う）。
+- Actionを作るスクリプト `scripts/create_note.py` は、パッケージの `src/tkn_action_note/create_note.py` と同じ内容にした（テストで確かめる）。引数・出力・止める条件は変わらない。書き込みは、同じフォルダの一時ファイルに書いてから名前を付ける形になった（書きかけのノートが見えない）。
 - AIが読む手順（`SKILL.md`・`references/`・スクリプトの説明）から、作者の環境を名指しする記述を外した（本人の決定。公開に向けて、TknVaultへの依存を減らすため）。
   - 置き場所：指示書に置き場所がないときは、「記録用のVaultの `working/actions/`」ではなく、「利用者共通の指示書（グローバルの指示書）が決める既定の置き場所」を使う、と書いた。それもなければ、前と同じく本人に尋ねる。
   - 外したもの：TknVaultと会社用のVaultでの Action Note Spec への行き方、TknVaultの年のフォルダの例、TknVaultの整形（`normalize`）への言及、共通規約のMarkdown記述規約の場所、作者のほかのSkill（`search-genai-chats`・`create-ai-answer-note`・`format-action-note`）とリポジトリの名前。きっかけ（いつ記録するか）は、「AIエージェントの指示書に従う」と書いた。
