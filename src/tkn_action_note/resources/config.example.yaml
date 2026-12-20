@@ -1,4 +1,4 @@
-schema_version: "1.3.0"
+schema_version: "1.4.0"
 
 # 例にあるパスを自分の置き場所に置き換えてください。
 # actions_dir: 'C:\path\to\actions'
@@ -13,6 +13,10 @@ folder_pattern:
 
 # 前の形。true は folder_pattern: "yyyy" と同じ。folder_pattern があれば、そちらを使う。
 year_folders: false
+
+# Actionに書く文章の言語（ja、en など）。空欄は、決めていない（AIが会話の言語で書く）。
+# 置き場所の指示書が言語を決めていれば、そちらが先。
+language:
 
 # 本文のひな形のファイル。空欄は、同梱のひな形。
 body_template:

@@ -21,7 +21,7 @@ from .storage import diff
 from .yaml_nodes import InvalidYaml, mapping
 
 RELATIVE = Path(".tkn/action_note/config.yaml")
-VERSION = "1.3.0"  # 1.1: file_name_prefix, folder_pattern. 1.2: places. 1.3: frontmatter, body_template
+VERSION = "1.4.0"  # 1.1: file name, folders. 1.2: places. 1.3: frontmatter, body_template. 1.4: language
 SAMPLE_TIME = datetime(2026, 12, 9, 8, 0, 0, tzinfo=UTC)
 
 
@@ -46,7 +46,8 @@ def initialize(dry_run: bool) -> dict:
     return {**result, "result": "unchanged"}
 
 
-SCALAR_KEYS = ("actions_dir", "year_folders", "file_name_prefix", "folder_pattern")
+SCALAR_KEYS = ("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "language")
+LANGUAGE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 # What a place can set. In a file, extra_fields and omit_fields sit under "frontmatter".
 PLACE_KEYS = (*SCALAR_KEYS, "body_template", "extra_fields", "omit_fields")
 PLACE_NAME = re.compile(r"[\w-]+")
@@ -68,6 +69,12 @@ def place_value(name: str, node: yaml.Node):
         if tag != "bool" or value not in ("true", "false"):
             raise ValueError("year_folders は true または false にしてください")
         return value == "true"
+    if name == "language":
+        if tag == "null":
+            return None
+        if tag == "str" and LANGUAGE.fullmatch(value):
+            return value
+        raise ValueError("language は空欄か、言語の符号にしてください（例: ja、en、pt-BR）")
     if name == "file_name_prefix":
         if tag == "null":
             return DEFAULT_FILE_NAME_PREFIX
@@ -189,7 +196,7 @@ def validate(text: str) -> tuple[str, dict]:
                 isinstance(node, yaml.ScalarNode)
                 and node.style in ('"', "'")
                 and node.tag.endswith(":str")
-                and re.fullmatch(r"1\.[0-3]\.(0|[1-9][0-9]*)", node.value)
+                and re.fullmatch(r"1\.[0-4]\.(0|[1-9][0-9]*)", node.value)
             ):
                 version = node.value
         elif name in (*SCALAR_KEYS, "body_template", "frontmatter"):
@@ -219,7 +226,7 @@ def validate(text: str) -> tuple[str, dict]:
             raise ValueError(f"未知の設定項目です: {name}")
     if not version:
         raise ValueError(
-            'schema_version は引用符付きの "1.3.0" にしてください（1.0.x〜1.3.x に対応）'
+            'schema_version は引用符付きの "1.4.0" にしてください（1.0.x〜1.4.x に対応）'
         )
     return version, values
 
@@ -248,6 +255,7 @@ class Settings:
     year_folders: bool
     file_name_prefix: str
     folder_pattern: str | None
+    language: str | None  # the language of the text of new notes; None = not decided here
     body_template: Path | None
     extra_fields: list[str]
     omit_fields: list[str]
@@ -263,6 +271,7 @@ class Settings:
             "actions_dir": str(self.actions_dir) if self.actions_dir else None,
             "year_folders": self.year_folders,
             "folder_pattern": self.folder_pattern,
+            "language": self.language,
             "file_name_prefix": self.file_name_prefix,
             "body_template": str(self.body_template) if self.body_template else None,
             "frontmatter": frontmatter_view(self.extra_fields, self.omit_fields),
@@ -319,6 +328,7 @@ def resolve(
 
     values = {"actions_dir": None, "year_folders": False,
               "file_name_prefix": DEFAULT_FILE_NAME_PREFIX, "folder_pattern": None,
+              "language": None,
               "body_template": None, "extra_fields": [], "omit_fields": [],
               "default_place": None}
     sources = dict.fromkeys(values, "default")

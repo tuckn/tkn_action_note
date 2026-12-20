@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.5.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.6.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -45,7 +45,7 @@ tkn-action-note config init
 次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
 
 ```yaml
-schema_version: "1.3.0"
+schema_version: "1.4.0"
 actions_dir: ~/actions
 folder_pattern: "yyyy"
 ```
@@ -148,12 +148,13 @@ tkn-action-note where --config ./other.yaml
 
 | 項目 | 既定値と効果 |
 | --- | --- |
-| `schema_version` | ファイルごとに必須。引用符付きの `"1.3.0"`。前の `1.0.x`〜`1.2.x` の設定もそのまま読め、足りない項目は既定値になります。`1.3.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `schema_version` | ファイルごとに必須。引用符付きの `"1.4.0"`。前の `1.0.x`〜`1.3.x` の設定もそのまま読め、足りない項目は既定値になります。`1.4.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
 | `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
 | `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
 | `year_folders` | `false`。前の形で、`true` は `folder_pattern: "yyyy"` と同じです。`folder_pattern` があれば、そちらを使います |
 
+| `language` | 未設定。Actionに書く文章の言語の符号です（`ja`・`en`・`pt-BR` など）。CLIは値を変えずに `where`・`config list` に出すだけで、AIエージェントがSkillの手順で読み、その言語で書きます。置き場所の指示書が言語を決めていれば、そちらが先です。未設定なら、会話の言語で書きます。`places` の中にも書けます。CLIが書く行（`log` の「根拠:」、`set` が足す記録の行）と、同梱のひな形の案内文は、今は日本語です |
 | `body_template` | 未設定（同梱のひな形）。`new` が `--body` のないときに使う、本文のひな形のファイルです。`~` はホーム、相対パスは実行したフォルダが基準です。ファイルがなければ、作るときに止まります |
 | `frontmatter` | 未設定。`extra_fields`（足す項目）と `omit_fields`（外す項目）を書きます。下の「Frontmatterの項目を足す・外す」を見てください |
 | `places` | 未設定。名前を付けた置き場所の一覧です。名前は英数字・`_`・`-`。それぞれに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders`・`body_template`・`frontmatter` を書けます。書かなかった項目は、最上位の値を使います |

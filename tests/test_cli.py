@@ -11,7 +11,8 @@ from tkn_action_note.config import RELATIVE, validate
 
 SCHEMA = 'schema_version: "1.0.0"\n'
 WHEN = "2025-12-31T23:59:59-05:00"
-UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "body_template",
+UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "language",
+                       "body_template",
                        "extra_fields", "omit_fields", "default_place", "place"), "default")
 KEYS = ("type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
         "started", "dueDate", "completed", "actions",
@@ -66,7 +67,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.5.0", self.run_cli("--version").stdout)
+        self.assertIn("0.6.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -90,7 +91,7 @@ class CliTests(unittest.TestCase):
     def test_init_and_five_layers(self):
         self.assertFalse(self.cli("config", "list")["year_folders"])
         self.assertEqual(self.cli("config", "init")["path"], str(self.user))
-        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.3.0"\n'))
+        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.4.0"\n'))
         self.assertEqual(self.cli("config", "init")["result"], "unchanged")
         self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
         orig = snapshot(self.root)
@@ -105,7 +106,7 @@ class CliTests(unittest.TestCase):
         where = self.cli("where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
         self.assertTrue(where["year_folders"])
-        self.assertEqual(where["schema_version"], "1.3.0")
+        self.assertEqual(where["schema_version"], "1.4.0")
         self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
         self.assertEqual(where["sources"], {**UNSET, "actions_dir": "workspace", "year_folders": "user"})
         extra = self.root / "extra.yaml"
@@ -148,6 +149,9 @@ class CliTests(unittest.TestCase):
             "places:\n  a:\n    folder_pattern: year",
             "places:\n  a: {}\n  a: {}",
             "default_place: [a]",
+            "language: 日本語",
+            "language: [ja]",
+            "language: j",
             "frontmatter: [a]",
             "frontmatter:\n  other: 1",
             "frontmatter:\n  omit_fields: [status]",
@@ -175,7 +179,7 @@ class CliTests(unittest.TestCase):
             "1.0.0",
             '"1.0"',
             '"0.9.0"',
-            '"1.4.0"',
+            '"1.5.0"',
             '"2.0.0"',
             '"1.0.01"',
             '"1.0.0-rc"',
@@ -231,7 +235,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(where["sources"]["place"], "user")
         self.assertEqual(where["places"]["project-x"], {
             "actions_dir": str(self.cwd / "px"), "year_folders": False,
-            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None, "body_template": None,
+            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None, "language": None,
+            "body_template": None,
             "frontmatter": {"extra_fields": [], "omit_fields": [], "fields": list(KEYS)}})
         # The default place takes what it does not give from the top level.
         first = Path(self.cli(*NEW, *created, "--write")["path"])
@@ -293,6 +298,16 @@ class CliTests(unittest.TestCase):
         note_id = self.cli("show", second)["noteId"]
         self.assertEqual(self.cli("show", "--note-id", note_id)["path"], str(second))
         self.cli("show", "--note-id", note_id, "--place", "notes", code=2)
+        # The language of a place: its own, or the one of the top level.
+        self.local.write_bytes(
+            b'schema_version: "1.4.0"\nlanguage: ja\nplaces:\n  project-x:\n    language: en\n'
+            b'  extra:\n    actions_dir: extra\n')
+        self.assertEqual(self.cli("where")["language"], "ja")
+        english = self.cli("where", "--place", "project-x")
+        self.assertEqual((english["language"], english["sources"]["language"]),
+                         ("en", "workspace:places.project-x"))
+        self.assertEqual(english["places"]["notes"]["language"], "ja")
+
         # A name that is not there: nothing is guessed.
         error = self.cli("where", "--place", "nowhere", code=2)["errors"][0]
         for part in ("'nowhere'", "--place", "extra、notes、project-x", str(self.user), str(self.local)):
