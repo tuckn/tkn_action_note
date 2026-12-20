@@ -83,14 +83,18 @@ def same_file(a: Path, b: Path) -> bool:
 def write_new(path: Path, text: str) -> None:
     """Create path with text (UTF-8, LF). Never overwrites, and leaves no partial file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="\n") as handle:
+    handle = path.open("x", encoding="utf-8", newline="\n")
+    try:
         try:
             handle.write(text)
-            handle.flush()
-        except BaseException:
-            handle.close()
+        finally:
+            handle.close()  # may fail too (a full disk): the file is removed below either way
+    except BaseException:
+        try:
             path.unlink(missing_ok=True)
-            raise
+        except OSError:
+            pass
+        raise
 
 
 def quote(value: str) -> str:

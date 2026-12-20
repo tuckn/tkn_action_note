@@ -1,9 +1,11 @@
+import importlib.util
 import json
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "create-action-note"
@@ -246,6 +248,35 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertIn("cannot write the note", " ".join(result["errors"]))
         self.assertFalse(result["written"])
         self.assertFalse(Path(result["path"]).exists())
+
+    def test_a_note_is_removed_when_writing_and_closing_it_both_fail(self):
+        spec = importlib.util.spec_from_file_location("create_note", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        target = self.root / "full disk" / "note.md"
+
+        class FullDisk:
+            """A file that was created, then fails on write and again on close, as a full disk does."""
+            def __init__(self, handle):
+                self.handle = handle
+
+            def write(self, text):
+                raise OSError(28, "No space left on device")
+
+            def close(self):
+                self.handle.close()
+                raise OSError(28, "No space left on device")
+
+        real_open = Path.open
+        with mock.patch.object(Path, "open", lambda self, *a, **k: FullDisk(real_open(self, *a, **k))):
+            with self.assertRaises(OSError):
+                module.write_new(target, "text\n")
+        self.assertFalse(target.exists())
+        module.write_new(target, "text\n")  # the name is free again
+        self.assertEqual(target.read_bytes(), b"text\n")
+        with self.assertRaises(FileExistsError):
+            module.write_new(target, "other\n")
+        self.assertEqual(target.read_bytes(), b"text\n")
 
     def test_the_review_baseline_commands_find_a_quoted_value_and_a_note_renamed_since(self):
         records = (SKILL / "references" / "records.md").read_text(encoding="utf-8")
