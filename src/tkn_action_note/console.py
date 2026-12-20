@@ -57,7 +57,7 @@ def display(value, key=""):
     elif isinstance(value, list) and value:
         for index, child in enumerate(value):
             display(child, f"{key}[{index}]")
-    elif key in ("diff", "content", "reportDiff") and value:
+    elif (key in ("diff", "content", "reportDiff") or key.endswith("].diff")) and value:
         print(value, end="" if value.endswith("\n") else "\n")
     else:
         if isinstance(value, str):

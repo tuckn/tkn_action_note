@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.6.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.7.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -34,20 +34,22 @@ tkn-action-note --help
 
 ### 置き場所を決める
 
-`config init`・`log`・`set` は実行すると書き込みます。`--dry-run` を付ければ差分だけ確認できます。
+`config init`・`config migrate`・`log`・`set` は実行すると書き込みます。`--dry-run` を付ければ差分だけ確認できます。
 **`new` でノートを作るときは `--write` が必要です。** `--report` を指定した場合、レポートは `--write` がなくても保存します。`--dry-run` があればどちらも書きません。
 
 ```shell
 tkn-action-note config init
 ```
 
-表示された `path` のファイルを開き、`actions_dir` に置き場所を書きます。
+表示された `path` のファイルを開き、`places.notes.actions_dir` に置き場所を書きます。
 次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
 
 ```yaml
-schema_version: "1.4.0"
-actions_dir: ~/actions
-folder_pattern: "yyyy"
+schema_version: "2.0.0"
+places:
+  notes:
+    actions_dir: '~/actions'
+    folder_pattern: "yyyy"
 ```
 
 ```shell
@@ -100,6 +102,7 @@ tkn-action-note show "<パス>" --log-lines 1
 | 目的 | コマンド | ファイルへの変更 |
 | --- | --- | --- |
 | [設定を作る](#設定を作る) | `config init` | ユーザー設定を新規作成 |
+| [設定を移行する](#設定を移行する) | `config migrate` | 1.x の控えを取り、2.0.0 に移行 |
 | [設定元を調べる](#設定元を調べる) | `config list` | なし |
 | [置き場所を確認する](#設定元を調べる) | `where` | なし |
 | [Actionを作る](#actionを作る) | `new --meta … --title …` | `--write` で作成。`--report` で別途保存 |
@@ -125,7 +128,7 @@ tkn-action-note config init --dry-run
 tkn-action-note config init
 ```
 
-[見本](src/tkn_action_note/resources/config.example.yaml)を `~/.tkn/action_note/config.yaml` に作り、絶対パスを表示します。見本と同じなら `unchanged`、内容が違えば終了コード2で止まり、どちらも上書きしません。`--config`・`--dir` は使えません。
+[見本](src/tkn_action_note/resources/config.example.yaml)を `~/.tkn/action_note/config.yaml` に作り、絶対パスを表示します。見本と同じなら `unchanged`、内容が違えば終了コード2で止まり、どちらも上書きしません。`--config`・`--dir`・`--place` は使えません。
 
 ### 設定元を調べる
 
@@ -141,62 +144,121 @@ tkn-action-note where --config ./other.yaml
 2. ユーザーの `~/.tkn/action_note/config.yaml`
 3. 実行したフォルダの `./.tkn/action_note/config.yaml`
 4. `--config <ファイル>`
-5. 今回だけの `--dir <フォルダ>`（作成スクリプトと共通の引数で、`actions_dir` に対応）
+5. 今回だけの `--place`・`--dir` などの引数
 
-ホームで実行すると2と3はユーザー設定として1回だけ読みます。2と3はファイルがなければ省きます。4が見つからないときや、どれかのファイルに未知・重複した項目、不正な型や版があるときは止まります。
-各ファイルを個別に検証し、指定のない項目を下位から引き継ぎます。
+作業フォルダはコマンドを実行したフォルダです。親フォルダは探しません。ホームで実行すると2と3は1回だけ読みます。2と3はなければ省きます。通常の読み込みでは4を指定してファイルがなければ止まります。
+
+各ファイルの版・項目名・型を個別に検証し、必要ならメモリー上で移行してから重ねます。未知の項目や重複、不正な型や版があれば、後の設定で上書きできる場合も止まります。`places` は名前ごとに、同じ名前の中は項目ごとに重ねます。別の名前の値は受け継ぎません。
+
+### 置き場所を設定する
+
+最上位には次の3項目だけを書けます。
 
 | 項目 | 既定値と効果 |
 | --- | --- |
-| `schema_version` | ファイルごとに必須。引用符付きの `"1.4.0"`。前の `1.0.x`〜`1.3.x` の設定もそのまま読め、足りない項目は既定値になります。`1.4.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `schema_version` | ファイルごとに必須。引用符付きの `"2.0.0"` |
+| `default_place` | 未設定。`--place` を省いたときの名前。空欄で指定を解除 |
+| `places` | 未設定。英数字・`_`・`-` で付けた名前と、その置き場所の設定の組 |
+
+`places.<名前>` の項目は、重ねた後も指定がなければCLIの既定値を使います。
+
+| 項目 | 既定値と効果 |
+| --- | --- |
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
 | `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
 | `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
-| `year_folders` | `false`。前の形で、`true` は `folder_pattern: "yyyy"` と同じです。`folder_pattern` があれば、そちらを使います |
-
-| `language` | 未設定。Actionに書く文章の言語の符号です（`ja`・`en`・`pt-BR` など）。CLIは値を変えずに `where`・`config list` に出すだけで、AIエージェントがSkillの手順で読み、その言語で書きます。置き場所の指示書が言語を決めていれば、そちらが先です。未設定なら、会話の言語で書きます。`places` の中にも書けます。CLIが書く行（`log` の「根拠:」、`set` が足す記録の行）と、同梱のひな形の案内文は、今は日本語です |
+| `language` | 未設定。Actionに書く文章の言語の符号です（`ja`・`en`・`pt-BR` など）。CLIは値を変えずに `where`・`config list` に出すだけで、AIエージェントがSkillの手順で読み、その言語で書きます。置き場所の指示書が言語を決めていれば、そちらが先です。未設定なら、会話の言語で書きます。CLIが書く行（`log` の「根拠:」、`set` が足す記録の行）と、同梱のひな形の案内文は、今は日本語です |
 | `body_template` | 未設定（同梱のひな形）。`new` が `--body` のないときに使う、本文のひな形のファイルです。`~` はホーム、相対パスは実行したフォルダが基準です。ファイルがなければ、作るときに止まります |
-| `frontmatter` | 未設定。`extra_fields`（足す項目）と `omit_fields`（外す項目）を書きます。下の「Frontmatterの項目を足す・外す」を見てください |
-| `places` | 未設定。名前を付けた置き場所の一覧です。名前は英数字・`_`・`-`。それぞれに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders`・`body_template`・`frontmatter` を書けます。書かなかった項目は、最上位の値を使います |
-| `default_place` | 未設定。`--place` を省いたときに使う置き場所の名前です。未設定なら、最上位の値をそのまま使います |
+| `frontmatter` | 両方とも空の一覧。`extra_fields`（足す項目）と `omit_fields`（外す項目）を書きます。下の「Frontmatterの項目を足す・外す」を見てください |
 
-置き場所を複数持つ（`places`）：
+例えば、利用者の設定で次の2か所を使えます。
 
 ```yaml
-schema_version: "1.2.0"
-folder_pattern: "yyyy"          # どの置き場所にも使う既定
+schema_version: "2.0.0"
 default_place: notes
 places:
   notes:
-    actions_dir: ~/notes/actions
+    actions_dir: '~/notes/actions'
+    folder_pattern: "yyyy"
   project-x:
     actions_dir: 'C:\path\to\project-x\actions'
     file_name_prefix: "yyyyMMddTHHmmssZ_"
-    folder_pattern:              # 空欄で、この置き場所だけ直下に置く
 ```
 
-- `--place <名前>` は、どのコマンドにも付けられます（`config init` を除く）。省くと `default_place` を使います。
-- 名前が `places` にないときは、別の置き場所で実行せずに止まり、使える名前と、読み込んだ設定のパスを示します。
-- `find --all-places` は、設定にあるすべての置き場所（名前のない最上位の `actions_dir` も）を探し、各行に、置き場所の名前 `place`（最上位は `null`）と、見つけたフォルダ `root` を付けます。2つの置き場所から同じファイルに届くときは、1回だけ出します。フォルダがまだない置き場所や、`actions_dir` を書いていない置き場所は、`unsearched` に理由と一緒に出し、ほかの置き場所の結果はそのまま返します。`--dir`・`--place` とは一緒に使えません。
-- 設定ファイルを重ねるとき、`places` は名前ごとに、1つの置き場所の中は項目ごとに重なります。違う名前は別の置き場所として残ります。作業フォルダの `./.tkn/action_note/config.yaml` に、`schema_version: "1.2.0"` と `default_place: project-x` の2行を書けば、そのフォルダでは `project-x` が既定になります。
-- `--dir` は、選んだ置き場所の `actions_dir` だけを、その回だけ置き換えます（ファイル名の形は、選んだ置き場所のものを使います）。
-- `show`・`log`・`set` を `--note-id` だけで呼ぶと、選んだ置き場所の中を探します。別の置き場所のノートは、`--place` を付けるか、パスで指定します。
-
-Frontmatterの項目を足す・外す（`frontmatter`）：
+作業フォルダの `./.tkn/action_note/config.yaml` に次の2行を書くと、このフォルダでは `project-x` が既定になります。
 
 ```yaml
-schema_version: "1.3.0"
-actions_dir: ~/actions
-body_template: ~/.tkn/action_note/body.md
-frontmatter:
-  omit_fields: [priority, dueDate]
-  extra_fields:
-    - name: customer        # 英数字と _
-      type: string          # string（1行の文字列）か list（文字列の一覧）
-      after: description    # どの項目の後に置くか。省くと generator の前
-    - name: reviewers
-      type: list
+schema_version: "2.0.0"
+default_place: project-x
 ```
+
+- `--place <名前>`、重ねた後の `default_place`、唯一の置き場所の順に選びます。指定した名前がなければ、名前と指定元、使える名前、読み込んだファイルのパス、直し方を表示して止まります。
+- 選べなければ `place` は `null` です。`config list` は設定全体を返します。`where` は `actions_dir` が未設定なら同じ結果に `errors` を添えて終了コード2を返します。通常の `find`・`new` などには `--place`・`default_place`・`--dir` のいずれかで場所を指定してください。
+- `--dir` は選んだ置き場所の `actions_dir` だけを今回だけ変更します。未選択ならほかの項目はCLIの既定値です。`new --dir` は指定したフォルダの直下に作ります。
+- `find --all-places` は未選択でも全件を探します。各行の `place` は必ず名前で、`root` は検索したフォルダです。同じファイルは最初に見つけた場所で1回だけ返し、フォルダが未設定・未作成・読み取り不能の場所は `unsearched` に理由を添えます。`--dir`・`--place` とは併用できません。
+- `show`・`log`・`set` が `--note-id` で探す範囲は選んだ置き場所です。既存のパスだけでも指定できます。
+
+### 以前の設定を読む
+
+1.0.x〜1.4.x はそのまま読めます。次の変換をファイルごとに行い、読み込むだけではファイルを書き換えません。
+
+1. 最上位の置き場所の項目を同じファイル内の各場所に写し、その場所自身の指定で上書きします。
+2. 最上位の項目は、1.x のどのファイルのものも同じ1つの場所として、ファイルの順に重ねます（0.6.0 の最上位どうしの上書きと同じ）。この場所は、どれかのファイルが最上位に `actions_dir` を書いたとき（空欄でも。下の設定のフォルダを消す指定です）か、2.0.0 のファイルがこの場所を書いたときだけ、場所として残ります（0.6.0 でも、フォルダのない最上位は置き場所になりませんでした）。名前は `default` です。1.x のファイルが `default` という場所を書いていれば、`default-2`（それもあれば `default-3`…）にします。2.0.0 のファイルが書く `places.default` は、この場所を指します。
+3. `year_folders` は、全部の設定を重ねた後で換算します。場所の `folder_pattern` が空なら、`year_folders: true` のとき `folder_pattern: "yyyy"` にします（0.6.0 と同じく、`folder_pattern` があればそちらが先）。2.0.0 のファイルが場所の `folder_pattern` を書けば、下の設定の `year_folders` は使いません。
+4. 場所の選び方は、0.6.0 と同じ重みで扱います。
+   - `default_place` に書いた名前は、そのまま選びます。
+   - 空欄の `default_place:` は、最上位の場所（2. の場所）を選び、下の設定の選択より優先します。最上位の場所がなければ、何も選びません（場所が1つだけでも、それを選びません）。2.0.0 のファイルの空欄の `default_place:` は、何も選ばない指定で、下の1.xのファイルの3つ目の選び方も消します。
+   - `default_place` を書かず、最上位に `actions_dir` があるときは、どの設定も場所を選んでいないときだけ、最上位の場所を選びます。
+
+**ファイルをまたぐ最上位からの受け継ぎは再現しません。** 例えば利用者設定の最上位の `language` を、作業フォルダだけにある場所にも使う場合は、その場所の `places.<名前>.language` にも書いてください。`config migrate` は、移行前後で実効値が変わるときは書き込みません（`year_folders` を `folder_pattern` に換算すると、別のファイルとの組み合わせで値が変わることがあります）。
+
+### 設定を移行する
+
+```shell
+tkn-action-note config migrate --dry-run --json
+tkn-action-note config migrate
+tkn-action-note config list --json
+```
+
+利用者と作業フォルダの設定を対象にし、`--config <ファイル>` があればそれも含めます。`--dir`・`--place` は使えません。全対象を検証し、生成したYAMLを再度検証して、移行前後の実効値を比較します。検証に失敗したらどれも書きません。
+
+`--dry-run` で差分を確認してから実行してください。元のコメントは移行後のファイルから消えます。元ファイルの控えを `~/.tkn/action_note/data/backups/<YYYYMMDDTHHMMSS>/` に設定元別の名前で保存し、各設定ファイルと同じフォルダに一時ファイルを作り、設定を1件ずつ原子的に置き換えます（Windowsでは、元のファイルの属性とアクセス権を保ちます）。控えは、持ち主だけが読める権限で作ります。上位の設定で値を解除する指定は `null` として残します。2.0.0 には「どの設定も場所を選ばないときだけ使う」選択がないので、上の 4. の3つ目は、その設定より下の設定が場所を選んでいなければ `default_place` として書き、選んでいれば書きません。実効値は、全部の設定、`--config` を除いた設定、利用者の設定だけ（作業フォルダの設定がないフォルダでの読み方）の3通りで比べます。1.x のファイルが `default` という名前の場所を書いていると、2.0.0 では最上位の場所と同じ名前になるので、移行せずに止まります。名前を変えてから移行してください。
+
+`--json` の `files` は対象ごとの `source`・`path`・`from_schema_version`・`result` を返します。結果は `absent`（なし）、`unchanged`（2.0.x）、`planned`（移行予定）、`migrated`（移行済み）です。プレビューでは `diff`、移行済みなら `backup` に控えのパスが付きます。
+
+### 設定の出力と版の誤り
+
+`config list`・`where` はファイルやフォルダを作りません。`sources` は選択と各値の決定元、`loaded` は設定元・パス・元の `schema_version`・メモリー上で移行したかどうか（`migrated`）です。実効の `schema_version` は `"2.0.0"`、`user_config` は利用者の設定先です。
+
+`supported_schema_versions` は `">=1.0.0,<2.1.0"` です。1.x は 1.4.x で終了したため、1.5.0 以降の 1.x は受け付けません。2.0.x のパッチ版は読めます。
+
+設定を読むコマンドが版の誤りで止まると、終了コード2で、`--json` の `errors` に加えて `config_errors` の各要素に `code`・`path`・`schema_version`（値を読めなければ `null`）・`supported_schema_versions` が入ります。ほかの設定の誤りは `errors` で確認できます。`--version` と `config init` は設定を解析しません。
+
+| `code` | 理由 |
+| --- | --- |
+| `schema_version_missing` | 版の項目がない |
+| `schema_version_invalid` | 引用符がない、数字が3要素でない、先頭に余分なゼロがあるなど |
+| `schema_version_unsupported` | 対応していない版 |
+
+### Frontmatterの項目を足す・外す
+
+```yaml
+schema_version: "2.0.0"
+places:
+  notes:
+    actions_dir: '~/actions'
+    body_template: '~/.tkn/action_note/body.md'
+    frontmatter:
+      omit_fields: [priority, dueDate]
+      extra_fields:
+        - name: customer
+          type: string
+          after: description
+        - name: reviewers
+          type: list
+```
+
+`name` は英数字と `_`、`type` は `string`（1行の文字列）か `list`（文字列の一覧）です。`after` を省くと `generator` の前に置きます。
 
 | 層 | 項目 | 設定でできること |
 | --- | --- | --- |
@@ -206,7 +268,7 @@ frontmatter:
 
 - 足した項目は、`new` の `--meta` のJSONに書けます。外した項目を書くと、作らずに止まります。値のない項目は、今までどおりキーだけ（一覧は `[]`）を書きます。
 - 項目の並びは、`config list`・`where` の `frontmatter.fields` で確かめられます。
-- `extra_fields` と `omit_fields` は、それぞれ一覧ごと置き換わります（上位の設定で書くと、下位の一覧は使われません）。置き場所（`places`）の中にも書け、書かなかったほうは最上位の値を使います。空欄にすると、その置き場所では「足さない」「外さない」になります。
+- `extra_fields` と `omit_fields` は、それぞれ一覧ごと置き換わります（上位の設定で書くと、下位の一覧は使われません）。空欄にすると、その置き場所では「足さない」「外さない」になります。
 - その回だけ変えるときは、`new --extra-field NAME:TYPE[:AFTER]`・`--omit-field NAME`・`--body-template <ファイル>` を使います（設定の一覧を置き換えます）。設定が足す・外す項目を使わず、既定の項目で作るときは、`new --standard-fields` を付けます。
 - 足した項目は、`after` に書いた項目のすぐ後ろに置きます。同じ項目の後ろに複数を足すと、書いた順に並びます。足した項目の後ろに、さらに別の項目を足すこともできます（その項目は、後ろに足した項目と一緒に動きます）。
 - 既にあるActionは、設定を変えても変わりません。`find`・`show`・`log`・`set` は、どの項目を持つノートも扱い、知らない項目はそのまま残します。
@@ -226,9 +288,6 @@ frontmatter:
 上の表にない英字を引用符なしで書くと、設定の読み込みで止まります。日時は `created`（`--created`。既定は現在）の値で、時差もその値のものです。
 既にあるActionのファイル名とフォルダは、設定を変えても変わりません（`find`・`show`・`log`・`set` は、どの名前・どのフォルダのノートも扱います）。
 
-`config list` と `where` は解決値と決定元の `sources`、読み込んだファイルと各版の `loaded`、実効版の `schema_version`、ユーザー設定先の `user_config` を表示します。
-`where` は置き場所が未設定なら直し方を示して停止します。フォルダの存在は検索時に確認します。
-
 ## ノートの操作
 
 ### Actionを作る
@@ -237,7 +296,7 @@ frontmatter:
 tkn-action-note new --dir ./actions --meta meta.json --title "説明を書く" --created 2026-12-09T08:00:00+09:00 --write --report result.json --json
 ```
 
-`--dir` を渡すと `folder_pattern`・`year_folders` にかかわらずその直下に作ります。省くと設定を使い、フォルダとファイル名の日付は `--created`（既定は現在）から決めます。作成時に足りないフォルダを作ります。
+`--dir` を渡すと `folder_pattern` にかかわらずその直下に作ります。省くと設定を使い、フォルダとファイル名の日付は `--created`（既定は現在）から決めます。作成時に足りないフォルダを作ります。
 `--body <ファイル>` でFrontmatterと先頭のタイトル見出しを含まない本文を指定できます。メタデータ、ファイル名、日時の制約は[Skillの「新しく作る」](skills/create-action-note/SKILL.md#新しく作る)と共通です。
 
 `--json` で既存スクリプトと同じ `written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を返します。作成予定の本文は `content` に入ります。明示的な `--dry-run` では差分と、レポート指定時の `reportDiff` も出ます。
@@ -306,7 +365,7 @@ Gitの履歴や未コミットの変更の確認、判断待ちの削除、本�
 `skills/create-action-note/` をエージェントのSkillの置き場所に写します。直下の `README.md` は配布不要です。同じフォルダの `LICENSE`（MIT）は、一緒に写してください。CLIを入れていない環境でも、同梱スクリプトはPython 3.11以上の標準ライブラリだけで動きます。
 Skillは、指示書に何も書かなくても動きます。いつActionを探し、いつ記録するか（きっかけ）は、Skillの説明（`description`）と `SKILL.md` の「いつ使うか」にあり、まとまった作業に着手するときと、本人が決めたとき・作業の段階が変わったときに使われます。置き場所は、本人の指示、作業フォルダの指示書、CLIの設定、利用者共通の指示書の順に決め、どれにもなければ本人に尋ねます。
 
-1つの作業フォルダだけで使うときは、そのフォルダの中の、エージェントがSkillを読む場所に写します（Claude Codeは `.claude/skills/`、Codexなどは `.agents/skills/`。場所は、エージェントの文書で確かめてください）。置き場所を毎回尋ねられないようにするには、CLIを入れて、そのフォルダの `./.tkn/action_note/config.yaml` に `actions_dir` を書くか、フォルダの指示書に置き場所を1行書きます。
+1つの作業フォルダだけで使うときは、そのフォルダの中の、エージェントがSkillを読む場所に写します（Claude Codeは `.claude/skills/`、Codexなどは `.agents/skills/`。場所は、エージェントの文書で確かめてください）。置き場所を毎回尋ねられないようにするには、CLIを入れて、そのフォルダの `./.tkn/action_note/config.yaml` に `schema_version` と `places.<名前>.actions_dir` を書くか、フォルダの指示書に置き場所を1行書きます。
 
 エージェントは、依頼がSkillの説明に合うと判断したときにSkillを読みます。作業のたびに必ず使わせたいときは、エージェントの指示書に「まとまった作業では、Skill `create-action-note` でActionを探して記録する」と1行書くと、確実になります。
 
@@ -325,7 +384,7 @@ tkn-action-note --version
 
 | パス | 内容 |
 | --- | --- |
-| [src/tkn_action_note/](src/tkn_action_note/) | CLI、設定、検索、MarkdownとFrontmatterの編集、ファイル操作。YAMLの読み取りにはPyYAMLを使用 |
+| [src/tkn_action_note/](src/tkn_action_note/) | CLI、設定、検索、MarkdownとFrontmatterの編集、ファイル操作。YAMLの読み書きにはPyYAMLを使用 |
 | [pyproject.toml](pyproject.toml)・[uv.lock](uv.lock) | コマンドの入口、依存関係と開発環境の固定 |
 | [skills/create-action-note/](skills/create-action-note/) | Skillの正本。[手順](skills/create-action-note/SKILL.md)、[ノートの形](skills/create-action-note/references/action-format.md)、本文のひな形、単独で動く作成スクリプト |
 | [SkillのREADME](skills/create-action-note/README.md) | 生い立ち、決まりの経緯、処理の流れの図、依存するもの |

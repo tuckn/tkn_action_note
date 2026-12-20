@@ -8,7 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 from uuid import UUID
 
-from . import config, console, create_note, editing, search
+from . import config, console, create_note, editing, migration, search
 from .markdown import Body
 from .storage import diff
 
@@ -28,7 +28,7 @@ def parser():
     common.add_argument("-v", "--verbose", action="store_true", help="診断ログも表示")
     common.add_argument("--config", help="追加の設定ファイル")
     common.add_argument("--dir", help="Actionの置き場所。new ではこの直下に作成")
-    common.add_argument("--place", help="設定の places にある置き場所の名前（既定は default_place）")
+    common.add_argument("--place", help="設定の places にある置き場所の名前（default_place、または唯一の名前を使用）")
     root = Parser(
         prog="tkn-action-note",
         parents=[common],
@@ -57,7 +57,9 @@ def parser():
     settings = add("config", "設定を管理").add_subparsers(dest="operation", required=True)
     add("init", "ユーザーの設定を新規作成。既存の設定を保護", group=settings, write=True)
     add("list", "各設定と設定元を表示", group=settings)
-    add("where", "置き場所と年のフォルダの設定を確認")
+    add("migrate", "旧設定の控えを取り、現在の形に移行。元のコメントは控えに残ります",
+        group=settings, write=True)
+    add("where", "置き場所とフォルダの設定を確認")
     create = add("new", "ノートを作成。--write なしは案のみ。--report は別途保存", write=True)
     create_note.add_arguments(create)
     create.add_argument("--standard-fields", action="store_true",
@@ -129,6 +131,13 @@ def execute(args, log):
                 "config init はユーザー設定専用です。--config・--dir・--place を外してください"
             )
         return config.initialize(args.dry_run)
+    if command == "config" and args.operation == "migrate":
+        if hasattr(args, "dir") or hasattr(args, "place"):
+            raise ValueError("config migrate では --dir・--place を外してください")
+        result = migration.migrate(getattr(args, "config", None), args.dry_run)
+        if any(row["result"] in ("planned", "migrated") for row in result["files"]):
+            log.info("移行後の設定から元のコメントは消えます。移行時に作る控えに残ります")
+        return result
     everywhere = command == "find" and args.all_places
     if everywhere and (hasattr(args, "dir") or hasattr(args, "place")):
         raise ValueError("--all-places は、--dir・--place と一緒に指定できません")
@@ -194,6 +203,8 @@ def main(argv=None) -> int:
             raise ValueError("--quiet と --verbose は同時に指定できません")
         log = console.logger(quiet, verbose)
         result = execute(args, log)
+    except config.SchemaError as exc:
+        result = {"errors": [str(exc)], "config_errors": [exc.detail]}
     except (OSError, ValueError, RuntimeError) as exc:
         result = {"errors": [str(exc)]}
     return console.output(result, "--json" in argv, log)

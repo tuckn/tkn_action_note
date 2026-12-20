@@ -21,7 +21,9 @@ from .storage import diff
 from .yaml_nodes import InvalidYaml, mapping
 
 RELATIVE = Path(".tkn/action_note/config.yaml")
-VERSION = "1.4.0"  # 1.1: file name, folders. 1.2: places. 1.3: frontmatter, body_template. 1.4: language
+# 1.1: file name, folders. 1.2: places. 1.3: frontmatter, body_template. 1.4: language
+VERSION = "2.0.0"  # 2.0: named places only, no year_folders
+SUPPORTED = ">=1.0.0,<2.1.0"
 SAMPLE_TIME = datetime(2026, 12, 9, 8, 0, 0, tzinfo=UTC)
 
 
@@ -46,15 +48,15 @@ def initialize(dry_run: bool) -> dict:
     return {**result, "result": "unchanged"}
 
 
-SCALAR_KEYS = ("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "language")
+SCALAR_KEYS = ("actions_dir", "file_name_prefix", "folder_pattern", "language")
 LANGUAGE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
-# What a place can set. In a file, extra_fields and omit_fields sit under "frontmatter".
-PLACE_KEYS = (*SCALAR_KEYS, "body_template", "extra_fields", "omit_fields")
+# Keys allowed at the top level only in 1.x.
+LEGACY_KEYS = (*SCALAR_KEYS, "body_template", "frontmatter", "year_folders")
 PLACE_NAME = re.compile(r"[\w-]+")
 
 
 def place_value(name: str, node: yaml.Node):
-    """The checked value of one of PLACE_KEYS, at the top level or inside a place."""
+    """Check a scalar, keeping paths as written for migration."""
     if not isinstance(node, yaml.ScalarNode):
         raise InvalidYaml(f"{name} は単一の値にしてください")
     value = node.value
@@ -63,7 +65,8 @@ def place_value(name: str, node: yaml.Node):
         if tag == "null":
             return None
         if tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
-            return Path(value).expanduser().absolute()
+            Path(value).expanduser()  # validate before another layer can replace it
+            return value
         raise ValueError("actions_dir は空欄かフォルダのパスにしてください")
     if name == "year_folders":
         if tag != "bool" or value not in ("true", "false"):
@@ -161,11 +164,16 @@ def check_shape(extra_fields=None, omit_fields=None, *, where: str) -> Shape:
         raise ValueError(f"{where}: {message}") from exc
 
 
-def place_items(nodes: dict[str, yaml.Node], prefix: str = "") -> dict:
+def place_items(nodes: dict[str, yaml.Node], prefix: str = "", *, legacy: bool) -> dict:
     """The checked items a place can set, from the nodes of a place or of the top level."""
     values = {}
     for key, node in nodes.items():
-        if key in SCALAR_KEYS:
+        if key == "year_folders" and not legacy:
+            raise ValueError(
+                f"未知の設定項目です: {prefix}{key}。folder_pattern を使ってください。"
+                "1.x の設定は config migrate で移せます"
+            )
+        if key in SCALAR_KEYS or key == "year_folders":
             values[key] = place_value(key, node)
         elif key == "body_template":
             if isinstance(node, yaml.ScalarNode) and node.tag.endswith(":null"):
@@ -174,7 +182,8 @@ def place_items(nodes: dict[str, yaml.Node], prefix: str = "") -> dict:
                 value = text_of(node, f"{prefix}body_template")
                 if not value.strip() or re.search(r"[\0\r\n]", value):
                     raise ValueError(f"{prefix}body_template は空欄かファイルのパスにしてください")
-                values[key] = Path(value).expanduser().absolute()
+                Path(value).expanduser()
+                values[key] = value
         elif key == "frontmatter":
             values.update(frontmatter_items(node, f"{prefix}frontmatter"))
         else:
@@ -182,26 +191,95 @@ def place_items(nodes: dict[str, yaml.Node], prefix: str = "") -> dict:
     return values
 
 
-def validate(text: str) -> tuple[str, dict]:
-    """The schema version and the checked values of one settings file.
+class SchemaError(ValueError):
+    def __init__(self, path: Path | None, code: str, version: str | None, message: str):
+        super().__init__(f"{path}: {message}" if path else message)
+        self.detail = {
+            "code": code, "path": str(path) if path else None,
+            "schema_version": version, "supported_schema_versions": SUPPORTED,
+        }
 
-    The values hold the items given at the top level, and under "places" the items given for
-    each named place. Nothing is merged or defaulted here.
+
+def schema_version(node: yaml.Node | None, path: Path | None) -> str:
+    if node is None:
+        raise SchemaError(path, "schema_version_missing", None,
+                          f'設定に schema_version: "{VERSION}" を書いてください')
+    value = node.value if isinstance(node, yaml.ScalarNode) else None
+    part = r"(?:0|[1-9][0-9]*)"
+    if (value is None or node.style not in ('"', "'") or not node.tag.endswith(":str")
+            or not re.fullmatch(rf"{part}\.{part}\.{part}", value)):
+        raise SchemaError(path, "schema_version_invalid", value,
+                          f'schema_version は引用符付きの "{VERSION}" の形にしてください')
+    if not re.match(r"(?:1\.[0-4]|2\.0)\.", value):
+        raise SchemaError(path, "schema_version_unsupported", value,
+                          f"schema_version {value} には対応していません（1.0.x〜1.4.x と 2.0.x に対応）")
+    return value
+
+
+# Not a valid place name: the top level of a 1.x file, until merge() names it once every file
+# is read, so that it never merges with a place of the same name written in another file.
+TOP = "<top>"
+
+
+def top_label(layers) -> str:
+    """The name for the top level of 1.x files: "default", or "default-2" and on when a 1.x
+    file writes a place of that name. A 2.0.0 file that writes "default" means this place."""
+    names = {name for layer in layers if layer.migrated
+             for name in layer.values.get("places", {}) if name != TOP}
+    name, number = "default", 2
+    while name in names:
+        name, number = f"default-{number}", number + 1
+    return name
+
+
+def migrate_v1(values: dict) -> dict:
+    """Materialize only this file's inheritance, before layering it with any other file.
+
+    The top-level items are written into this file's places, and also make the place TOP,
+    which merges with TOP of the other 1.x files (top level over top level, as in 0.6.0).
+    merge() keeps TOP only when some file gives it a folder.
+    year_folders stays as it is written: merge() turns it into folder_pattern once every file
+    is layered, as 0.6.0 weighed the two. How a 1.x file chose a place is kept in one of three
+    keys, which merge() weighs as 0.6.0 did:
+    - default_place: a name written in the file.
+    - default_place_top: default_place written empty, which chose the top level whatever the
+      files under it chose.
+    - default_place_fallback: no default_place but a top-level folder, which was used only
+      when no file chose a place.
     """
+    top = {k: v for k, v in values.items() if k not in ("places", "default_place")}
+    result = {}
+    places = dict(values.get("places", {}))
+    if values.get("default_place") is not None:
+        result["default_place"] = values["default_place"]
+    elif "default_place" in values:
+        result["default_place_top"] = True
+    elif top.get("actions_dir") is not None:
+        result["default_place_fallback"] = True
+    if top:
+        places[TOP] = {}  # merge() drops it again if no file gives it a folder
+    places = {name: {**top, **items} for name, items in places.items()}
+    if places:
+        result["places"] = places
+    return result
+
+
+def validate(text: str, path: Path | None = None) -> tuple[str, dict]:
+    """Return the declared version and the checked, current-schema overrides of one file."""
+    if all(not line.strip() or line.lstrip().startswith("#") for line in text.splitlines()):
+        schema_version(None, path)
     entries = mapping(text)
+    version = schema_version(entries.pop("schema_version", (None, None))[1], path)
+    legacy = version.startswith("1.")
     values = {}
-    version = None
     for name, (_, node) in entries.items():
-        if name == "schema_version":
-            if (
-                isinstance(node, yaml.ScalarNode)
-                and node.style in ('"', "'")
-                and node.tag.endswith(":str")
-                and re.fullmatch(r"1\.[0-4]\.(0|[1-9][0-9]*)", node.value)
-            ):
-                version = node.value
-        elif name in (*SCALAR_KEYS, "body_template", "frontmatter"):
-            values.update(place_items({name: node}))
+        if name in LEGACY_KEYS:
+            if not legacy:
+                raise ValueError(
+                    f"未知の設定項目です: {name}。2.0.0 では places.<名前> の中に書いてください"
+                    "（year_folders は folder_pattern に変更）。1.x の設定は config migrate で移せます"
+                )
+            values.update(place_items({name: node}, legacy=True))
         elif name == "default_place":
             tag = node.tag.removeprefix("tag:yaml.org,2002:") if isinstance(node, yaml.ScalarNode) else ""
             if tag == "null":
@@ -216,7 +294,9 @@ def validate(text: str) -> tuple[str, dict]:
                 if not PLACE_NAME.fullmatch(place):
                     raise ValueError(f"places の名前は、英数字・_・- にしてください: {place!r}")
                 try:
-                    places[place] = place_items(pairs(items, f"places.{place}"), f"places.{place}.")
+                    places[place] = place_items(
+                        pairs(items, f"places.{place}"), f"places.{place}.", legacy=legacy
+                    )
                 except InvalidYaml:
                     raise
                 except ValueError as exc:
@@ -225,10 +305,10 @@ def validate(text: str) -> tuple[str, dict]:
             values[name] = places
         else:
             raise ValueError(f"未知の設定項目です: {name}")
-    if not version:
-        raise ValueError(
-            'schema_version は引用符付きの "1.4.0" にしてください（1.0.x〜1.4.x に対応）'
-        )
+    if legacy:
+        values = migrate_v1(values)
+    # The fields to add and to leave out may come from different files: merge() checks them
+    # together, once every file is read.
     return version, values
 
 
@@ -253,24 +333,21 @@ def frontmatter_view(extra_fields: list[str], omit_fields: list[str]) -> dict:
 @dataclass
 class Settings:
     actions_dir: Path | None
-    year_folders: bool
     file_name_prefix: str
     folder_pattern: str | None
     language: str | None  # the language of the text of new notes; None = not decided here
     body_template: Path | None
     extra_fields: list[str]
     omit_fields: list[str]
-    place: str | None  # the selected place, None when the top-level items are used as they are
+    place: str | None
     default_place: str | None
-    places: dict[str, dict]  # every place with its items filled in from the top level
-    top_actions_dir: Path | None  # actions_dir of the top level, whatever place is selected
+    places: dict[str, dict]
     sources: dict[str, str]
     loaded: list[dict]
 
     def describe(self) -> dict:
         return {
             "actions_dir": str(self.actions_dir) if self.actions_dir else None,
-            "year_folders": self.year_folders,
             "folder_pattern": self.folder_pattern,
             "language": self.language,
             "file_name_prefix": self.file_name_prefix,
@@ -288,38 +365,36 @@ class Settings:
             },
             "sources": self.sources,
             "schema_version": VERSION,
+            "supported_schema_versions": SUPPORTED,
             "loaded": self.loaded,
             "user_config": str(user_config()),
         }
 
     def folder_for(self, moment: datetime) -> Path:
-        """Where a note created at moment goes: folder_pattern, or the year when year_folders."""
-        pattern = self.folder_pattern or ("yyyy" if self.year_folders else None)
+        pattern = self.folder_pattern
         return self.directory() / subfolder(pattern, moment) if pattern else self.directory()
 
-    def every_directory(self) -> dict[Path, str | None]:
+    def every_directory(self) -> dict[Path, str]:
         """Each folder of Actions that the settings know, with the name of its (first) place."""
-        found: dict[Path, str | None] = {}
+        found: dict[Path, str] = {}
         for name, items in self.places.items():
             if items["actions_dir"] is not None:
                 found.setdefault(items["actions_dir"], name)
-        if self.top_actions_dir is not None:
-            found.setdefault(self.top_actions_dir, None)
         return found
 
     def directory(self) -> Path:
         if self.actions_dir is None:
+            known = "、".join(sorted(self.places)) or "なし"
             raise ValueError(
                 (f"place {self.place!r} の " if self.place else "")
-                + f"actions_dir が未設定です。config init 後に {user_config()} の actions_dir "
-                "を設定するか、--dir を指定してください"
+                + f"actions_dir が未設定です。使える名前: {known}。"
+                "places.<名前>.actions_dir を設定し、--place または default_place で選ぶか、"
+                "--dir を指定してください"
             )
         return self.actions_dir
 
 
-def resolve(
-    config: str | None = None, directory: str | None = None, place: str | None = None
-) -> Settings:
+def config_paths(config: str | None) -> list[tuple[str, Path]]:
     paths = [("user", user_config())]
     local = Path.cwd() / RELATIVE
     if local.resolve() != user_config().resolve():
@@ -327,41 +402,106 @@ def resolve(
     if config is not None:
         paths.append(("--config", Path(config).expanduser().absolute()))
 
-    values = {"actions_dir": None, "year_folders": False,
-              "file_name_prefix": DEFAULT_FILE_NAME_PREFIX, "folder_pattern": None,
-              "language": None,
-              "body_template": None, "extra_fields": [], "omit_fields": [],
-              "default_place": None}
-    sources = dict.fromkeys(values, "default")
+    return paths
+
+
+@dataclass
+class Layer:
+    source: str
+    path: Path
+    original: bytes
+    version: str
+    values: dict
+
+    @property
+    def migrated(self) -> bool:
+        return self.version.startswith("1.")
+
+
+def read_layer(source: str, path: Path) -> Layer | None:
+    try:
+        original = path.read_bytes()
+        version, values = validate(original.decode("utf-8-sig"), path)
+    except FileNotFoundError:
+        return None
+    except SchemaError:
+        raise
+    except (ValueError, RuntimeError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return Layer(source, path, original, version, values)
+
+
+def resolve(
+    config: str | None = None, directory: str | None = None, place: str | None = None
+) -> Settings:
+    layers = []
+    for source, path in config_paths(config):
+        layer = read_layer(source, path)
+        if layer:
+            layers.append(layer)
+        elif source == "--config":
+            raise ValueError(f"--config が見つかりません: {path}")
+    return merge(layers, directory, place)
+
+
+def merge(layers: list[Layer], directory: str | None = None, place: str | None = None) -> Settings:
+    defaults = {"actions_dir": None, "file_name_prefix": DEFAULT_FILE_NAME_PREFIX,
+                "folder_pattern": None, "language": None, "body_template": None,
+                "extra_fields": [], "omit_fields": []}
+    sources = dict.fromkeys((*defaults, "default_place"), "default")
+    chosen, top, fallback = None, False, False  # see migrate_v1 for the three ways to choose
     places: dict[str, dict] = {}
     place_sources: dict[str, dict] = {}
     loaded = []
-    for source, path in paths:
-        try:
-            text = path.read_bytes().decode("utf-8-sig")
-            version, overrides = validate(text)
-        except FileNotFoundError:
-            if source == "--config":
-                raise ValueError(f"--config が見つかりません: {path}") from None
-            continue
-        except (ValueError, RuntimeError) as exc:
-            raise ValueError(f"{path}: {exc}") from exc
-        loaded.append(
-            {"source": source, "path": str(path), "schema_version": version, "migrated": False}
-        )
-        # Places merge by name, and the items of one place merge one by one: a later file may
-        # add a place, or change one item of a place an earlier file has.
-        for name, items in overrides.pop("places", {}).items():
-            places.setdefault(name, {}).update(items)
+    label = top_label(layers)
+    for layer in layers:
+        source, overrides = layer.source, layer.values
+        loaded.append({"source": source, "path": str(layer.path),
+                       "schema_version": layer.version, "migrated": layer.migrated})
+        if "default_place" in overrides:
+            chosen, top = overrides["default_place"], False
+            sources["default_place"] = source
+            if chosen is None:
+                fallback = False  # a 2.0.0 file's empty default_place: no place is chosen
+        elif "default_place_top" in overrides:
+            chosen, top = None, True
+            sources["default_place"] = source
+        if "default_place_fallback" in overrides:
+            fallback, fallback_source = True, source
+        for name, items in overrides.get("places", {}).items():
+            name = label if name == TOP else name
+            places.setdefault(name, defaults.copy()).update(items)
+            if not layer.migrated and "folder_pattern" in items:
+                places[name]["year_folders"] = False  # a 2.0.0 file's own choice of folders
             place_sources.setdefault(name, {}).update(
                 dict.fromkeys(items, f"{source}:places.{name}")
             )
-        values.update(overrides)
-        sources.update(dict.fromkeys(overrides, source))
+    # The top level of 1.x files is a place only when some file writes its folder (even empty,
+    # which cleared it) or a 2.0.0 file writes the place itself. Otherwise its items only
+    # existed to be inherited, as 0.6.0 had no place without a folder there.
+    if label in places and not any(
+        "actions_dir" in layer.values.get("places", {}).get(TOP, {}) if layer.migrated
+        else label in layer.values.get("places", {})
+        for layer in layers
+    ):
+        del places[label], place_sources[label]
+    if label not in places:
+        label = None  # no file has the top level as a place: choosing it chooses nothing
+    for name, items in places.items():
+        # 0.6.0: folder_pattern, when set, wins; an empty one falls back to year_folders.
+        where = place_sources[name].pop("year_folders", None)
+        if items.pop("year_folders", False) and not items["folder_pattern"]:
+            items["folder_pattern"] = "yyyy"
+            place_sources[name]["folder_pattern"] = where
+    default_place = label if top else chosen
+    if default_place is None and not top and fallback:
+        default_place, sources["default_place"] = label, fallback_source
 
-    selected = values["default_place"]
+    selected = default_place
     if place is not None:
         selected, sources["place"] = place, "--place"
+    elif selected is None and len(places) == 1 and not top:  # 1.x: the empty top level was chosen
+        selected, sources["place"] = next(iter(places)), "places"
     else:
         sources["place"] = sources["default_place"]
     if selected is not None and selected not in places:
@@ -372,21 +512,19 @@ def resolve(
             f"使える名前: {known}。読み込んだ設定: {files}。"
             f"places に足すか、名前を直してください（設定がなければ config init で {user_config()} に作れます）"
         )
-    top = {key: values[key] for key in PLACE_KEYS}
-    filled = {name: {**top, **items} for name, items in places.items()}
-    effective = dict(top)
-    if selected is not None:
-        effective = filled[selected]
-        sources.update(place_sources[selected])
-    # The fields to add and to leave out may come from different files: check them together.
-    check_shape(top["extra_fields"], top["omit_fields"], where="frontmatter")
-    for name, items in filled.items():
+    for name, items in places.items():
+        for key in ("actions_dir", "body_template"):
+            if items[key] is not None:
+                items[key] = Path(items[key]).expanduser().absolute()
         check_shape(items["extra_fields"], items["omit_fields"], where=f"places.{name}.frontmatter")
+    effective = defaults
+    if selected is not None:
+        effective = places[selected]
+        sources.update(place_sources[selected])
     if directory is not None:
         if not directory.strip():
             raise ValueError("--dir にフォルダを指定してください")
         effective = {**effective, "actions_dir": Path(directory).expanduser().absolute()}
         sources["actions_dir"] = "--dir"
-    return Settings(**effective, place=selected, default_place=values["default_place"],
-                    places=filled, top_actions_dir=top["actions_dir"], sources=sources,
-                    loaded=loaded)
+    return Settings(**effective, place=selected, default_place=default_place,
+                    places=places, sources=sources, loaded=loaded)

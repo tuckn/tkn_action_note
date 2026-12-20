@@ -5,13 +5,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
+from tkn_action_note import config, migration
 from tkn_action_note.config import RELATIVE, validate
 
+CURRENT = 'schema_version: "2.0.0"\n'
 SCHEMA = 'schema_version: "1.0.0"\n'
 WHEN = "2025-12-31T23:59:59-05:00"
-UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "language",
+UNSET = dict.fromkeys(("actions_dir", "file_name_prefix", "folder_pattern", "language",
                        "body_template",
                        "extra_fields", "omit_fields", "default_place", "place"), "default")
 KEYS = ("type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
@@ -67,7 +70,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.6.0", self.run_cli("--version").stdout)
+        self.assertIn("0.7.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -82,16 +85,17 @@ class CliTests(unittest.TestCase):
     def test_no_implicit_writes(self):
         original = snapshot(self.root)
         self.assertIsNone(self.cli("config", "list")["actions_dir"])
-        for args in [("where",), ("find",), (*NEW, "--write"), ("show", "--note-id", str(uuid4()))]:
+        for args in [("where",), ("find",), ("find", "--all-places"), (*NEW, "--write"),
+                     ("show", "--note-id", str(uuid4()))]:
             self.assertIn("--dir", self.cli(*args, code=2)["errors"][0])
         self.cli("find", "--dir", "missing", code=2)
         self.assertIn("schema_version", self.cli("config", "init", "--dry-run")["diff"])
         self.assertEqual(snapshot(self.root), original)
 
     def test_init_and_five_layers(self):
-        self.assertFalse(self.cli("config", "list")["year_folders"])
+        self.assertNotIn("year_folders", self.cli("config", "list"))
         self.assertEqual(self.cli("config", "init")["path"], str(self.user))
-        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.4.0"\n'))
+        self.assertTrue(self.user.read_bytes().startswith(CURRENT.encode()))
         self.assertEqual(self.cli("config", "init")["result"], "unchanged")
         self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
         orig = snapshot(self.root)
@@ -105,24 +109,28 @@ class CliTests(unittest.TestCase):
         self.local.write_bytes(b'actions_dir: relative\nschema_version: "1.0.9"\n')
         where = self.cli("where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
-        self.assertTrue(where["year_folders"])
-        self.assertEqual(where["schema_version"], "1.4.0")
+        self.assertEqual(where["folder_pattern"], "yyyy")
+        self.assertEqual(where["schema_version"], "2.0.0")
         self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
-        self.assertEqual(where["sources"], {**UNSET, "actions_dir": "workspace", "year_folders": "user"})
+        self.assertEqual(where["sources"], {
+            **UNSET, "actions_dir": "workspace:places.default", "folder_pattern": "user:places.default",
+            "default_place": "workspace", "place": "workspace"})
         extra = self.root / "extra.yaml"
-        extra.write_bytes((SCHEMA + "actions_dir: extra\nyear_folders: false\n").encode())
+        extra.write_bytes((CURRENT + "places:\n  default:\n    actions_dir: extra\n    folder_pattern:\n").encode())
         where = self.cli("--config", extra, "where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "extra"))
-        self.assertFalse(where["year_folders"])
+        self.assertIsNone(where["folder_pattern"])
         result = self.cli("config", "list", "--dir", "chosen", "--config", extra)
         self.assertEqual(result["actions_dir"], str(self.cwd / "chosen"))
-        self.assertEqual(result["sources"], {**UNSET, "actions_dir": "--dir", "year_folders": "--config"})
+        self.assertEqual(result["sources"], {
+            **UNSET, "actions_dir": "--dir", "folder_pattern": "--config:places.default",
+            "default_place": "workspace", "place": "workspace"})
 
     def test_validation_before_merge(self):
         self.cli("where", "--dir", "ok", "--config", "absent.yaml", code=2)
         self.user.parent.mkdir(parents=True)
         self.local.parent.mkdir(parents=True)
-        self.local.write_bytes((SCHEMA + "actions_dir: good\n").encode())
+        self.local.write_bytes((CURRENT + "places:\n  default:\n    actions_dir: good\n").encode())
         for bad in (
             "other: value",
             "actions_dir: [bad]",
@@ -180,7 +188,7 @@ class CliTests(unittest.TestCase):
             '"1.0"',
             '"0.9.0"',
             '"1.5.0"',
-            '"2.0.0"',
+            '"2.1.0"',
             '"1.0.01"',
             '"1.0.0-rc"',
         ):
@@ -195,7 +203,7 @@ class CliTests(unittest.TestCase):
         # A settings file of the earlier schema keeps working, with the defaults for the new items.
         self.user.write_bytes((SCHEMA + "actions_dir: notes\nyear_folders: true\n").encode())
         where = self.cli("where")
-        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", None))
+        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", "yyyy"))
         self.assertEqual(Path(self.cli(*NEW, *created)["path"]).parts[-3:-1], ("notes", "2026"))
         self.user.write_bytes(
             b'schema_version: "1.1.0"\nactions_dir: notes\nyear_folders: true\n'
@@ -217,16 +225,17 @@ class CliTests(unittest.TestCase):
         self.local.parent.mkdir(parents=True)
         self.local.write_bytes(b'schema_version: "1.1.0"\nfolder_pattern:\nfile_name_prefix:\n')
         where = self.cli("where")
-        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", None))
-        self.assertEqual(where["sources"]["folder_pattern"], "workspace")
+        # As in 0.6.0, an empty folder_pattern falls back to year_folders of the file under it.
+        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", "yyyy"))
+        self.assertEqual(where["sources"]["folder_pattern"], "user:places.default")
         self.assertEqual(Path(self.cli(*NEW, *created)["path"]).parts[-3:-1], ("notes", "2026"))
 
     def test_places(self):
         created = ("--created", "2026-12-09T08:05:06+09:00")
         self.user.parent.mkdir(parents=True)
         self.user.write_bytes(
-            b'schema_version: "1.2.0"\nfolder_pattern: yyyy\ndefault_place: notes\nplaces:\n'
-            b"  notes:\n    actions_dir: notes\n"
+            b'schema_version: "2.0.0"\ndefault_place: notes\nplaces:\n'
+            b"  notes:\n    actions_dir: notes\n    folder_pattern: yyyy\n"
             b'  project-x:\n    actions_dir: px\n    file_name_prefix: "yyyyMMddTHHmmssZ_"\n'
             b"    folder_pattern:\n")
         where = self.cli("where")
@@ -234,11 +243,11 @@ class CliTests(unittest.TestCase):
         self.assertEqual(where["sources"]["actions_dir"], "user:places.notes")
         self.assertEqual(where["sources"]["place"], "user")
         self.assertEqual(where["places"]["project-x"], {
-            "actions_dir": str(self.cwd / "px"), "year_folders": False,
+            "actions_dir": str(self.cwd / "px"),
             "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None, "language": None,
             "body_template": None,
             "frontmatter": {"extra_fields": [], "omit_fields": [], "fields": list(KEYS)}})
-        # The default place takes what it does not give from the top level.
+        # Only notes uses year folders.
         first = Path(self.cli(*NEW, *created, "--write")["path"])
         self.assertEqual(first.parts[-3:-1], ("notes", "2026"))
         self.assertTrue(first.name.startswith("20261209 "))
@@ -252,7 +261,7 @@ class CliTests(unittest.TestCase):
                          {"notes": str(first), "project-x": str(second)})
         for extra in (("--dir", "px"), ("--place", "notes")):
             self.cli("find", "--all-places", *extra, code=2)
-        # The folder of the top level is searched too, a file reached twice is listed once, and
+        # The migrated default is searched too, a file reached twice is listed once, and
         # a note that names the repository comes before one that only has it in the title.
         old = self.cwd / "old"
         (self.cwd / "meta2.json").write_text('{"generator": "x", "repositories": ["日本語の題"]}',
@@ -265,14 +274,14 @@ class CliTests(unittest.TestCase):
             b"  again:\n    actions_dir: notes/../notes\n  inside:\n    actions_dir: notes/2026\n")
         everywhere = self.cli("--config", overlap, "find", "--all-places", "--repo", "日本語の題")
         self.assertEqual([(row["place"], Path(row["path"]).name) for row in everywhere["notes"]],
-                         [(None, named.name), ("notes", first.name), ("project-x", second.name)])
+                         [("default", named.name), ("notes", first.name), ("project-x", second.name)])
         self.assertEqual(everywhere["count"], 3)
         self.assertEqual({row["place"]: row["root"] for row in everywhere["notes"]},
-                         {None: str(old), "notes": str(self.cwd / "notes"), "project-x": str(self.cwd / "px")})
+                         {"default": str(old), "notes": str(self.cwd / "notes"), "project-x": str(self.cwd / "px")})
         self.assertEqual(everywhere["unsearched"], [])
-        # A note of the top level is found again by its id with the folder it was found under.
+        # The migrated default can be searched by name.
         self.assertEqual(self.cli("--config", overlap, "show", "--note-id",
-                                  everywhere["notes"][0]["noteId"], "--dir", old)["path"], str(named))
+                                  everywhere["notes"][0]["noteId"], "--place", "default")["path"], str(named))
         # A place whose folder is not there yet is reported, and the others are still searched.
         overlap.write_bytes(
             b'schema_version: "1.2.0"\nplaces:\n  later:\n    actions_dir: not-yet\n  unset: {}\n')
@@ -298,18 +307,19 @@ class CliTests(unittest.TestCase):
         note_id = self.cli("show", second)["noteId"]
         self.assertEqual(self.cli("show", "--note-id", note_id)["path"], str(second))
         self.cli("show", "--note-id", note_id, "--place", "notes", code=2)
-        # The language of a place: its own, or the one of the top level.
+        # A legacy file provides language only to places defined in that same file.
         self.local.write_bytes(
             b'schema_version: "1.4.0"\nlanguage: ja\nplaces:\n  project-x:\n    language: en\n'
             b'  extra:\n    actions_dir: extra\n')
-        self.assertEqual(self.cli("where")["language"], "ja")
+        self.assertIsNone(self.cli("where")["language"])
         english = self.cli("where", "--place", "project-x")
         self.assertEqual((english["language"], english["sources"]["language"]),
                          ("en", "workspace:places.project-x"))
-        self.assertEqual(english["places"]["notes"]["language"], "ja")
+        self.assertIsNone(english["places"]["notes"]["language"])
+        self.assertEqual(english["places"]["extra"]["language"], "ja")
         norwegian = self.root / "no.yaml"
-        norwegian.write_bytes(b'schema_version: "1.4.0"\nlanguage: no\n')
-        self.assertEqual(self.cli("--config", norwegian, "where")["language"], "no")
+        norwegian.write_bytes(b'schema_version: "1.4.0"\nplaces:\n  notes:\n    language: no\n')
+        self.assertEqual(self.cli("--config", norwegian, "config", "list", "--place", "notes")["language"], "no")
 
         # A name that is not there: nothing is guessed.
         error = self.cli("where", "--place", "nowhere", code=2)["errors"][0]
@@ -391,6 +401,348 @@ class CliTests(unittest.TestCase):
         self.assertIn("customer", self.cli("where", code=2)["errors"][0])
         self.local.write_bytes(b'schema_version: "1.3.0"\nbody_template: missing.md\n')
         self.assertIn("missing.md", self.cli(*own, code=2)["errors"][0])
+
+    def test_current_schema_validation(self):
+        for key in ("actions_dir", "file_name_prefix", "year_folders", "folder_pattern",
+                    "language", "body_template", "frontmatter"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, r"places\.<名前>.*config migrate"):
+                validate(CURRENT + key + ":")
+        for item in ("year_folders: true", "language: [en]", "actions_dir: 0",
+                     "frontmatter: {omit_fields: [title]}", "file_name_prefix: 'bad'",
+                     "folder_pattern: ../yyyy", "body_template: []", "unknown: 2"):
+            with self.subTest(item=item), self.assertRaises(ValueError) as error:
+                validate(CURRENT + "places:\n  x:\n    " + item)
+            if item.startswith("year_folders"):
+                self.assertIn("config migrate", str(error.exception))
+        self.assertEqual(validate('schema_version: "2.0.8"')[0], "2.0.8")
+
+    def test_selection_and_place_defaults(self):
+        self.user.parent.mkdir(parents=True)
+        user = CURRENT + """places:
+  one:
+    actions_dir: one
+    folder_pattern: yyyy
+    file_name_prefix: "yyyy_"
+    language: ja
+    body_template: body.md
+    frontmatter:
+      omit_fields: [description]
+"""
+        self.user.write_bytes(user.encode())
+        self.assertEqual(self.cli("where")["place"], "one")
+        self.user.write_bytes((user + "  two: {}\n").encode())
+        before = snapshot(self.root)
+        result = self.cli("config", "list")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertIsNone(result["place"])
+        self.assertEqual(result["places"]["two"], {
+            "actions_dir": None, "file_name_prefix": "yyyyMMdd ", "folder_pattern": None,
+            "language": None, "body_template": None,
+            "frontmatter": {"extra_fields": [], "omit_fields": [], "fields": list(KEYS)}})
+        self.assertEqual(result["supported_schema_versions"], ">=1.0.0,<2.1.0")
+        where = self.cli("where", code=2)
+        self.assertEqual(where["places"], result["places"])
+        self.assertEqual(where["supported_schema_versions"], result["supported_schema_versions"])
+        for args in [("find",), NEW]:
+            message = self.cli(*args, code=2)["errors"][0]
+            for word in ("one", "two", "--place", "--dir", "default_place"):
+                self.assertIn(word, message)
+        all_places = self.cli("find", "--all-places")
+        self.assertEqual({r["place"] for r in all_places["unsearched"]}, {"one", "two"})
+        self.assertEqual(self.cli("where", "--dir", "x")["file_name_prefix"], "yyyyMMdd ")
+        selected = self.cli("where", "--dir", "x", "--place", "one")
+        self.assertEqual(selected["language"], "ja")
+        self.assertEqual(selected["actions_dir"], str(self.cwd / "x"))
+        self.assertEqual(selected["places"]["one"]["actions_dir"], str(self.cwd / "one"))
+        self.assertEqual(selected["sources"]["actions_dir"], "--dir")
+        self.user.write_bytes((CURRENT + "places:\n  unset: {}\n").encode())
+        self.assertEqual(self.cli("find", "--all-places")["unsearched"][0]["place"], "unset")
+
+    def test_legacy_overrides_by_version(self):
+        def settle(*texts):
+            layers = [config.Layer("user", self.root / f"{n}.yaml", b"", *validate(text))
+                      for n, text in enumerate(texts)]
+            return config.merge(layers)
+
+        def view(settings, name, *keys):
+            return {key: settings.places[name][key] for key in keys}
+
+        cases = [
+            ("1.0.0", "actions_dir: notes", {"actions_dir": Path.cwd() / "notes"}),
+            ("1.1.0", "year_folders: true\nfolder_pattern: yyyy/MM\nfile_name_prefix: yyyy_",
+             {"file_name_prefix": "yyyy_", "folder_pattern": "yyyy/MM"}),
+            ("1.2.0", "year_folders: true", {"folder_pattern": "yyyy"}),
+            ("1.3.0", "body_template: body.md\nfrontmatter:\n  omit_fields: [tags]",
+             {"body_template": Path.cwd() / "body.md", "omit_fields": ["tags"]}),
+            ("1.4.9", "language: no", {"language": "no"}),
+        ]
+        for version, text, expected in cases:
+            with self.subTest(version=version):
+                declared, values = validate(f'schema_version: "{version}"\n' + text)
+                self.assertEqual(declared, version)
+                self.assertNotIn("default_place", values)
+                self.assertEqual(values.get("default_place_fallback"), "actions_dir" in expected or None)
+                self.assertEqual(list(values["places"]), [config.TOP])
+                settings = settle(f'schema_version: "{version}"\n' + text)
+                if "actions_dir" not in expected:
+                    # 0.6.0 had no place without a folder at the top level: none is listed.
+                    self.assertEqual(settings.places, {})
+                    continue
+                self.assertEqual(list(settings.places), ["default"])
+                self.assertEqual(view(settings, "default", *expected), expected)
+                self.assertEqual(settings.default_place, "default")
+        self.assertEqual(validate(SCHEMA + "default_place: x")[1], {"default_place": "x"})
+        settings = settle("""schema_version: "1.2.0"
+actions_dir: root
+year_folders: true
+default_place: x
+places:
+  x:
+    folder_pattern:
+  y:
+    year_folders: false
+  z:
+    year_folders: true
+  default:
+    actions_dir: override
+""")
+        # 0.6.0 used folder_pattern when set and fell back to year_folders when it was empty.
+        folders = {name: (items["actions_dir"].name, items["folder_pattern"])
+                   for name, items in settings.places.items()}
+        self.assertEqual(folders, {
+            "x": ("root", "yyyy"), "y": ("root", None), "z": ("root", "yyyy"),
+            "default": ("override", "yyyy"),
+            # The top level names its own folder beside a place "default": it keeps a name.
+            "default-2": ("root", "yyyy")})
+        self.assertEqual(settings.default_place, "x")
+        # Top-level items with no folder only fed this file's places: no empty place "default".
+        settings = settle('schema_version: "1.4.0"\nfolder_pattern: yyyy\nplaces:\n  x:\n    actions_dir: x\n')
+        self.assertEqual(list(settings.places), ["x"])
+        self.assertEqual(settings.places["x"]["folder_pattern"], "yyyy")
+        # Across files: a place written in a lower 1.x file keeps its name and its folder; the
+        # upper file's year_folders: false still turns off the year folders of the same place.
+        settings = settle(
+            'schema_version: "1.2.0"\ndefault_place: default\nplaces:\n  default:\n'
+            '    actions_dir: personal\n  x:\n    actions_dir: x\n    year_folders: true\n',
+            'schema_version: "1.2.0"\nactions_dir: work\nplaces:\n  x:\n    year_folders: false\n')
+        self.assertEqual(settings.place, "default")
+        self.assertEqual(settings.actions_dir.name, "personal")
+        self.assertEqual(settings.places["default-2"]["actions_dir"].name, "work")
+        self.assertIsNone(settings.places["x"]["folder_pattern"])
+        # An empty actions_dir at the top level still clears the folder of the files under it.
+        settings = settle('schema_version: "1.0.0"\nactions_dir: personal\n',
+                          'schema_version: "1.2.0"\nactions_dir:\nplaces:\n  other:\n    actions_dir: work\n')
+        self.assertIsNone(settings.places["default"]["actions_dir"])
+        # An empty default_place chose the top level, not a place that happens to be "default".
+        settings = settle('schema_version: "1.2.0"\ndefault_place:\nplaces:\n'
+                          '  default:\n    actions_dir: a\n  other:\n    actions_dir: b\n')
+        self.assertIsNone(settings.place)
+        # A 2.0.0 file that writes folder_pattern for a place sets it, year_folders under it or not.
+        settings = settle('schema_version: "1.0.0"\nactions_dir: notes\nyear_folders: true\n',
+                          CURRENT + "places:\n  default:\n    folder_pattern:\n")
+        self.assertIsNone(settings.places["default"]["folder_pattern"])
+
+    def test_legacy_choice_of_place_across_files(self):
+        # 0.6.0 used a top-level folder only when no file chose a place, and an empty
+        # default_place chose the top level over what the files under it chose.
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        cases = [
+            ("default_place: x\nplaces:\n  x: {actions_dir: x}\n", "actions_dir: local\n", "x"),
+            ("actions_dir: top\nplaces:\n  x: {actions_dir: x}\n  y: {actions_dir: y}\n",
+             None, "default"),
+            ("actions_dir: top\ndefault_place:\nplaces:\n  x: {actions_dir: x}\n", None, "default"),
+            ("actions_dir: top\ndefault_place: x\nplaces:\n  x: {actions_dir: x}\n",
+             "default_place:\n", "default"),
+        ]
+        for user, local, selected in cases:
+            with self.subTest(user=user, local=local):
+                self.user.write_bytes((SCHEMA.replace("1.0.0", "1.2.0") + user).encode())
+                if local is None:
+                    self.local.unlink(missing_ok=True)
+                else:
+                    self.local.write_bytes((SCHEMA.replace("1.0.0", "1.2.0") + local).encode())
+                self.assertEqual(self.cli("where")["place"], selected)
+                # Writing the files keeps the choice, or refuses to write.
+                preview = self.cli("config", "migrate", "--dry-run")
+                self.assertTrue(all(r["result"] == "planned" for r in preview["files"]
+                                    if r["result"] != "absent"))
+        # A frontmatter shape that only holds once every file is merged is still accepted.
+        self.user.write_bytes((CURRENT + "default_place: a\nplaces:\n  a:\n    actions_dir: a\n"
+                               "    frontmatter:\n      omit_fields: [description]\n").encode())
+        self.local.write_bytes((CURRENT + "places:\n  a:\n    frontmatter:\n      omit_fields: []\n"
+                                "      extra_fields:\n        - {name: customer, type: string, "
+                                "after: description}\n").encode())
+        self.assertIn("customer", self.cli("where")["frontmatter"]["fields"])
+
+    def test_legacy_top_level_across_files(self):
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        v12 = SCHEMA.replace("1.0.0", "1.2.0")
+        # The top level of an upper file still overrides the top level of a lower one, even
+        # when the upper file also has places.
+        self.user.write_bytes((v12 + "actions_dir: personal\nyear_folders: true\n").encode())
+        self.local.write_bytes((v12 + "year_folders: false\nplaces:\n  p: {actions_dir: p}\n").encode())
+        where = self.cli("where")
+        self.assertEqual((where["place"], where["folder_pattern"]), ("default", None))
+        # An empty default_place chose the top level; with no folder there, nothing is chosen,
+        # even with a single place beside it.
+        self.local.write_bytes((v12 + "default_place:\n").encode())
+        self.user.write_bytes((v12 + "places:\n  only: {actions_dir: only}\n").encode())
+        self.assertIsNone(self.cli("where", code=2)["place"])
+        self.cli(*NEW, code=2)
+        # An empty default_place in a 2.0.0 file also drops the top-level folder of a 1.x file.
+        self.user.write_bytes((v12 + "actions_dir: personal\n").encode())
+        self.local.write_bytes((CURRENT + "default_place:\nplaces:\n  other: {actions_dir: other}\n").encode())
+        self.assertIsNone(self.cli("where", code=2)["place"])
+
+    def test_migration_refusals(self):
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        v11 = SCHEMA.replace("1.0.0", "1.1.0")
+        # Values must also hold without --config: the workspace's year_folders: false only
+        # matters when the extra file is left out.
+        self.user.write_bytes((v11 + "actions_dir: notes\nyear_folders: true\n").encode())
+        self.local.write_bytes((v11 + "year_folders: false\n").encode())
+        extra = self.root / "extra.yaml"
+        extra.write_bytes((v11 + "folder_pattern: yyyy/MM\n").encode())
+        original = snapshot(self.root)
+        self.assertIn("移行前後", self.cli("config", "migrate", "--config", extra, code=2)["errors"][0])
+        self.assertEqual(snapshot(self.root), original)
+        # A hand-written place "default" in a 1.x file would become the top level in 2.0.0.
+        self.local.unlink()
+        self.user.write_bytes((SCHEMA.replace("1.0.0", "1.2.0") + "default_place: default\n"
+                               "places:\n  default: {actions_dir: personal}\n").encode())
+        self.assertIn("default", self.cli("config", "migrate", code=2)["errors"][0])
+        self.assertEqual(self.cli("where")["actions_dir"], str(self.cwd / "personal"))
+
+    def test_migration_compares_a_file_given_twice(self):
+        # The user file given again with --config is applied twice: dropping its empty
+        # folder_pattern would let the workspace's "yyyy" through, so nothing is written.
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        self.user.write_bytes((SCHEMA.replace("1.0.0", "1.4.0") + "default_place: a\n"
+                               "places:\n  a:\n    actions_dir: a\n    folder_pattern:\n").encode())
+        self.local.write_bytes((CURRENT + "places:\n  a:\n    folder_pattern: yyyy\n").encode())
+        self.assertIsNone(self.cli("--config", str(self.user), "where")["folder_pattern"])
+        original = snapshot(self.root)
+        result = self.cli("config", "migrate", "--config", str(self.user), code=2)
+        self.assertIn("移行前後", result["errors"][0])
+        self.assertEqual(snapshot(self.root), original)
+
+    def test_schema_errors_for_every_reader(self):
+        self.user.parent.mkdir(parents=True)
+        for value, code in [(None, "missing"), ("2.0.0", "invalid"), ('"1.2"', "invalid"),
+                            ('"1.5.0"', "unsupported"), ('"1.99.9"', "unsupported"),
+                            ('"2.1.0"', "unsupported"), ('"3.0.0"', "unsupported")]:
+            with self.subTest(value=value):
+                text = "other: unknown\n" + ("schema_version: " + value if value else "")
+                self.user.write_bytes(text.encode())
+                result = self.cli("config", "list", code=2)
+                self.assertIn("schema_version", result["errors"][0])
+                self.assertEqual(result["config_errors"], [{
+                    "path": str(self.user), "schema_version": value.strip('"') if value else None,
+                    "code": "schema_version_" + code, "supported_schema_versions": ">=1.0.0,<2.1.0"}])
+        self.assertIn("0.7.0", self.run_cli("--version").stdout)
+        for args in [("where",), ("find",), NEW, ("show", "a"), ("log", "a", *LOG),
+                     ("set", "a"), ("config", "migrate")]:
+            self.assertEqual(self.cli(*args, code=2)["config_errors"], result["config_errors"])
+
+    def test_migration(self):
+        self.user.parent.mkdir(parents=True)
+        self.local.parent.mkdir(parents=True)
+        self.user.write_bytes(b'\xef\xbb\xbfschema_version: "1.4.0"\r\n# original\r\n'
+                              b"actions_dir: ~/notes\nyear_folders: true\nlanguage: ja\n"
+                              b"places:\n  other:\n    actions_dir: it's here\n"
+                              b"    body_template: body.md\n    file_name_prefix: yyyy_\n"
+                              b"    frontmatter:\n      omit_fields: [tags]\n      extra_fields:\n"
+                              b"        - {name: owner, type: string, after: description}\n")
+        self.local.write_bytes(b'schema_version: "1.2.0"\ndefault_place: other\n')
+        extra = self.root / "extra.yaml"
+        extra.write_bytes(b'schema_version: "1.3.0"\nplaces:\n  other:\n    folder_pattern: yyyy/MM\n')
+        options = ("--config", extra)
+        original = snapshot(self.root)
+        before = self.cli("config", "list", *options)
+        self.assertTrue(all(r["migrated"] for r in before["loaded"]))
+        self.assertEqual(before["place"], "other")
+        self.assertEqual(before["folder_pattern"], "yyyy/MM")  # folder_pattern wins over year_folders
+        self.assertEqual(before["places"]["default"]["folder_pattern"], "yyyy")
+        preview = self.cli("config", "migrate", "--dry-run", *options)["files"]
+        self.assertEqual(snapshot(self.root), original)
+        for row in preview:
+            self.assertEqual(row["result"], "planned")
+            self.assertIn('+schema_version: "2.0.0"', row["diff"])
+        rows = self.cli("config", "migrate", *options)["files"]
+        self.assertEqual([r["source"] for r in rows], ["user", "workspace", "--config"])
+        self.assertEqual([r["from_schema_version"] for r in rows], ["1.4.0", "1.2.0", "1.3.0"])
+        self.assertEqual(len({r["backup"] for r in rows}), 3)
+        for row in rows:
+            self.assertEqual(row["result"], "migrated")
+            path, backup = Path(row["path"]), Path(row["backup"])
+            self.assertEqual(backup.parent.parent, self.user.parent / "data/backups")
+            self.assertRegex(backup.parent.name, r"^\d{8}T\d{6}$")
+            self.assertEqual(backup.read_bytes(), original[path][1])
+            data = path.read_bytes()
+            self.assertTrue(data.startswith(CURRENT.encode()))
+            self.assertNotIn(b"\r", data)
+        text = self.user.read_text(encoding="utf-8")
+        for part in ("actions_dir: '~/notes'", "actions_dir: 'it''s here'", 'folder_pattern: "yyyy"',
+                     'file_name_prefix: "yyyy_"', "body_template: 'body.md'"):
+            self.assertIn(part, text)
+        self.assertNotIn("# original", text)
+        saved = snapshot(self.root)
+        after = self.cli("config", "list", *options)
+        before.pop("loaded")
+        layers = after.pop("loaded")
+        self.assertEqual(before, after)
+        self.assertTrue(all(not r["migrated"] and r["schema_version"] == "2.0.0" for r in layers))
+        self.assertEqual([r["result"] for r in self.cli("config", "migrate", *options)["files"]],
+                         ["unchanged"] * 3)
+        self.assertEqual(snapshot(self.root), saved)
+
+    def test_backup_collision_and_round_trip_guard(self):
+        layer = config.Layer("user", self.user, b"original", "1.0.0", {})
+        first = migration.backup(self.root, layer)
+        layer.original = b"another"
+        second = migration.backup(self.root, layer)
+        self.assertEqual(first.read_bytes(), b"original")
+        self.assertEqual(second.read_bytes(), b"another")
+
+        self.user.parent.mkdir(parents=True)
+        self.user.write_bytes((SCHEMA + "actions_dir: notes\n").encode())
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes((CURRENT + "places:\n  default:\n    actions_dir: other\n").encode())
+        before = snapshot(self.root)
+        # Even a conversion error masked by the workspace override must stop all writes.
+        wrong = CURRENT + "default_place: default\nplaces:\n  default:\n    actions_dir: wrong\n"
+        with (patch.dict(os.environ, self.env), patch.object(Path, "cwd", return_value=self.cwd),
+              patch.object(migration, "render", return_value=wrong),
+              self.assertRaisesRegex(ValueError, "一致しません")):
+            migration.migrate(None, False)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_migration_targets_and_failure(self):
+        self.assertEqual([r["result"] for r in self.cli("config", "migrate", "--config", "absent")["files"]],
+                         ["absent"] * 3)
+        self.user.parent.mkdir(parents=True)
+        self.user.write_bytes((SCHEMA + "actions_dir: a\n").encode())
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes((CURRENT + "actions_dir: bad\n").encode())
+        original = snapshot(self.root)
+        for args in [(), ("--dir", "."), ("--place", "a")]:
+            self.cli("config", "migrate", *args, code=2)
+        self.assertEqual(original, snapshot(self.root))
+        self.local.write_bytes((CURRENT + "places:\n  b: {actions_dir: b}\n").encode())
+        mixed = self.cli("config", "list")
+        self.assertEqual([r["migrated"] for r in mixed["loaded"]], [True, False])
+        self.assertEqual(mixed["place"], "default")
+        for option in ("--place", "--dir"):
+            self.assertIn(option, self.cli("config", "migrate", option, "a", code=2)["errors"][0])
+        rows = self.cli("config", "migrate", cwd=self.home)["files"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["result"], "migrated")
+        self.local.write_bytes((SCHEMA + "default_place: default\n").encode())
+        self.assertEqual([r["migrated"] for r in self.cli("where")["loaded"]], [False, True])
 
     def test_end_to_end(self):
         self.cli("config", "init")

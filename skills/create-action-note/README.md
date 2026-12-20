@@ -53,11 +53,13 @@ Action Note Spec（2026-12-06の版）にあった、決まりの日付と理由
 - 2026-12-20：Skillの正本を、専用のリポジトリ `tkn_action_note` に移した（本人の決定）。Actionは、作業の進捗と結果を複数のAIエージェントの間で共有するためのもので、1つのAIハーネスに閉じ込めないため。この後、TknVaultへの依存を減らし、決定論的な処理をCLIと設定ファイルへ移し、準備ができたら公開する（公開の優先度は高くない）。
 - 2026-12-20：本人が確かめる差分の基準を探すコマンドを、値が二重引用符付き（`reviewStatus: "accepted"`。スクリプトが書く形）でも合い、ファイル名が変わる前のcommitも辿る形に直した。前のコマンドは、引用符付きの値に合わず、基準を見つけられなかった。スクリプトは、実在しない時差、ASCII以外の大文字のタグ、UTF-8でない入力、書けない `--report` を、黙って通す・例外で落ちる代わりに、`errors` で返すようにした（リポジトリを分けたときのCodexのレビューの指摘。本人が直すと決めた）。
 - 2026-12-20：AIが読む手順から、作者の環境（TknVault、会社用のVault、共通規約、ほかのSkillの名前）を名指しする記述を外した（本人の決定。公開に向けて、TknVaultへの依存を減らすため）。指示書に置き場所がないときは、「利用者共通の指示書が決める既定の置き場所」を使う、と書いた。作者の環境では、グローバルの指示書の節が、記録用のVaultの `working/actions/` をその置き場所に決めているので、動きは変わらない。Vaultだけの事柄（年のフォルダ、Action Note Spec への行き方、整形との関係）は、Vaultの `AGENTS.md`・Action Note Spec・`scripts/frontmatter/operations.md` にある。名指しが戻らないことは、テストで確かめる。
-- 2026-12-20：決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）を、CLI `tkn-action-note`（版0.1.0）に移し、置き場所を設定ファイルで持てるようにした（本人の決定。Skillを、CLIを包む薄い手順にする方針のため）。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、`noteId` での探し直しは、AIが手で行うと守り損ねることがあった。CLIを入れていないPC（会社のPCなど）でもSkillが止まらないように、CLIがないときの手順を残し、Actionを作るスクリプトはパッケージの中のファイルと同じ内容にした。下の図は、CLIがないときの流れである。CLIがあるときは、図の「探す」「Logに行を足す」「作る」を、CLIのコマンドが行う。
+- 2026-12-20：決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）を、CLI `tkn-action-note`（版0.1.0）に移し、置き場所を設定ファイルで持てるようにした（本人の決定。Skillを、CLIを包む薄い手順にする方針のため）。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、`noteId` での探し直しは、AIが手で行うと守り損ねることがあった。CLIを入れていないPC（会社のPCなど）でもSkillが止まらないように、CLIがないときの手順を残し、Actionを作るスクリプトはパッケージの中のファイルと同じ内容にした。下の図は、CLIでの置き場所の確認と、CLIがないときの記録の流れを示す。CLIがあるときは、図の「探す」「Logに行を足す」「作る」を、CLIのコマンドが行う。
 - 2026-12-20：CLIの設定で、ファイル名の先頭の形（`file_name_prefix`）、フォルダの分け方（`folder_pattern`）、名前付きの複数の置き場所（`places`・`default_place`）を決められるようにした（本人の依頼。CLIの版0.2.0と0.3.0）。版0.4.0で、Frontmatterの項目を足す・外す設定（`frontmatter`）と、本文のひな形の差し替え（`body_template`）も足した。項目は、核（外せない）・標準（外せる）・独自（足せる）の3層に分けた。`activities`・`projects`・`objectives`・`roles` は作者のノートの体系に由来する項目だが、作者のVaultと会社のPCのSkillが今の形に頼っているので、既定には残し、設定で外せるようにした。置き場所ごとに形を変えられる。置き場所の指示書が形を決めているときは、設定より指示書を優先し、引数で渡す。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す。
 - 2026-12-20：きっかけ（いつActionを探し、いつ記録するか）を、Skillの中（`SKILL.md` の「いつ使うか」と `description`）に持たせた（本人の決定。「指示書でなく、作業フォルダにこのSkillがあれば動く」形にするため）。指示書に決まりがあれば、そちらが先である。作者の環境では、グローバルの指示書の節が今もきっかけを決めている。同じ日に、`activities`・`projects`・`objectives`・`roles` を既定の項目から外した（本人の決定。最近使っておらず、要るときは手かAIで足す。CLIの版0.5.0）。ライセンスはMIT、文書は日本語、と本人が決めた。
 - 2026-12-20：Actionに書く文章の言語を、置き場所の指示書 → CLIの設定の `language` → 会話の言語、の順に決めることにした（本人の決定。CLIの版0.6.0）。会話の言語から自動で設定に書く案は採らず、残すかを本人に提案する形にした（1回の会話の言語で、置き場所の言語が固定されないようにするため。私の提案を本人が承認した）。CLIが書く行とひな形の案内文を、日本語のほかの言語にするのは、まだ作っていない。
 - 2026-12-20：TknVaultから、Actionを作る・整える仕組み（QuickAddの `Action`、本文のひな形、`create.cjs` のaction、Vault用のSkill `format-action-note`・`fill-action-frontmatter`）を外した（本人の決定。TknVaultをActionの置き場所だけにするため）。Vaultのschemaは、既にあるActionの整形と検査のために残し、新しく作ることだけを止めた。
+- 2026-12-21：このSkillが前提にするCLIの版を、`SKILL.md` のFrontmatterの `metadata` に `requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"` と書いた（本人の決定）。前は、0.2.0〜0.5.0の版ごとに知らない設定と引数を文章で並べ、古いCLIでも使える処理はCLIで行っていた。版が上がるたびに列挙が伸び、読む量が増えるため、下限より古いCLIは、ないものとして手で行う形にした。上限以上なら、Skillの写しが古いかもしれないことを本人に伝える。形は、共通規約 `tkn-development-standards` の `docs/skill-and-cli.md`（SkillとCLIの組の規約）に従う。Skillの写しとCLIが別々の道で各PCに届き、版のずれを `tkn-agent-harness` の仕組みが、配った写しの `SKILL.md` から読むため（`20261221 SkillとCLIと設定を1つのモジュールとしてSkillに版の決まりを持たせる tkn-agent-harness`）。CLIの版を上げたら、同じ変更でこの範囲も直す（テストで確かめる）。
+- 2026-12-21：CLI 0.7.0 で設定の形を 2.0.0 にし、置き場所の項目を `places` の中だけに書くようにした（本人の決定）。以前は最上位の値が、名前のない置き場所と、各場所が受け継ぐ値の2役を持ち、設定の形からどこで値が決まるかを読めなかった。作者の共通規約（設定とデータの規約）の項目の構造・項目の決め方に合わせた。同時に、SkillとCLIの組の規約に従い、CLIが読める設定の版の範囲 `supported_schema_versions` と版の誤りを示す `config_errors` をCLIの出力に足した。
 
 ## 流れ
 
@@ -70,6 +72,7 @@ sequenceDiagram
         participant A as AI（Claude Code・Codex・GitHub Copilot・Antigravity）
     end
     box rgba(0, 160, 80, 0.10) 推論しない
+        participant C as tkn-action-note（使えるとき）
         participant S as scripts/create_note.py（置き場所が別の作成コマンドを決めていれば、それ）
     end
     box rgba(0, 120, 255, 0.10) データ
@@ -81,9 +84,18 @@ sequenceDiagram
 
     U->>A: 作業の依頼、または「Actionに記録して」
     A->>I: Actionの置き場所が書いてあるか
-    alt 書いていない
+    opt 指示書に指定がなく、CLIが使える
+        A->>C: where --json
+        C-->>A: 選んだ置き場所と全候補、または設定の誤り
+        opt どの置き場所か分からない
+            A->>C: find --all-places
+            C-->>A: 各候補のパスと置き場所の名前、探せなかった場所
+        end
+    end
+    opt 指示書にも設定にもない
         A->>A: 利用者共通の指示書が決める既定の置き場所を使う（作者の環境では、記録用のVault）
-    else それもない
+    end
+    opt それもない
         A->>U: 置き場所を尋ねる
         U-->>A: 置き場所
     end
@@ -111,7 +123,6 @@ sequenceDiagram
     end
     A-->>U: Actionのリンク、置き場所の根拠、足した行、現在地
 ```
-- 2026-12-21：このSkillが前提にするCLIの版を、`SKILL.md` のFrontmatterの `metadata` に `requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"` と書いた（本人の決定）。前は、0.2.0〜0.5.0の版ごとに知らない設定と引数を文章で並べ、古いCLIでも使える処理はCLIで行っていた。版が上がるたびに列挙が伸び、読む量が増えるため、下限より古いCLIは、ないものとして手で行う形にした。上限以上なら、Skillの写しが古いかもしれないことを本人に伝える。形は、共通規約 `tkn-development-standards` の `docs/skill-and-cli.md`（SkillとCLIの組の規約）に従う。Skillの写しとCLIが別々の道で各PCに届き、版のずれを `tkn-agent-harness` の仕組みが、配った写しの `SKILL.md` から読むため（`20261221 SkillとCLIと設定を1つのモジュールとしてSkillに版の決まりを持たせる tkn-agent-harness`）。CLIの版を上げたら、同じ変更でこの範囲も直す（テストで確かめる）。
 
 ## 依存するもの
 
@@ -120,7 +131,7 @@ sequenceDiagram
 
 | 依存するもの | 種類・場所 | 使う処理 | ないとき |
 | --- | --- | --- | --- |
-| `tkn-action-note` | CLI（このリポジトリのパッケージ。`uv tool install` で入れる） | 探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る。置き場所の設定（`~/.tkn/action_note/config.yaml`）。求める版は `SKILL.md` のFrontmatterの `metadata` | 止めずに、同じ処理を手順のとおり手で行う。新しく作るときは `scripts/create_note.py` を使う。下限より古いとき、設定の版の誤りで止まるときも同じ。上限以上なら、使ったうえで、Skillの写しが古いかもしれないことを伝える |
+| `tkn-action-note` | CLI（このリポジトリのパッケージ。`uv tool install` で入れる） | 探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る。利用者と作業フォルダの設定の `places` から選び、設定の版の誤りは `config_errors` で確認する。求める版は `SKILL.md` のFrontmatterの `metadata` | 止めずに、同じ処理を手順のとおり手で行う。新しく作るときは `scripts/create_note.py` を使う。下限より古いとき、設定の版の誤りで止まるときも同じ。上限以上なら、使ったうえで、Skillの写しが古いかもしれないことを伝える |
 | `uv` か `python`（3.11以上） | CLI | `scripts/create_note.py` を流す（標準ライブラリだけ） | `uv` がなければ `python` で流す。どちらもなければ、止めて伝える（既定） |
 | 開いているフォルダの指示書 | `AGENTS.md`・`CLAUDE.md`・`.github/copilot-instructions.md` など | Actionの置き場所を決める | 利用者共通の指示書が決める既定の置き場所を使う |
 | 利用者共通の指示書（グローバルの指示書） | AIエージェントごとの場所。作者の環境では、節「作業の決定・現状の記録（Action）」が、きっかけと、既定の置き場所（記録用のVaultの `working/actions/`）を決める | いつ記録するか。フォルダの指示書に置き場所がないときの置き場所 | 置き場所は、本人に尋ねる |

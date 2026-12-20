@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 置き場所ごとの設定と移行（CLI 0.7.0）
+
+- 設定の `schema_version` を `"2.0.0"` にした。最上位の置き場所の項目と `year_folders` をなくし、`places.<名前>` にまとめた。年ごとに分けるには `folder_pattern: "yyyy"` を使う。置き場所が1つなら名前の指定を省ける。
+- 1.0.x〜1.4.x はそのまま読める。`config migrate --dry-run` で差分を確かめ、`config migrate` で控えを取って書き換えられる。
+  - 影響：最上位の設定は同じファイル内の各場所と `default` に移る。別のファイルの場所にも使っていた値は、その場所にも書く必要がある。1.x の設定に `default` という名前の場所があると、`config migrate` は止まる（名前を変えてから移行する）。移行で実効値が変わるときも書き込まない。`find --all-places` から `place: null` の行がなくなり、すべて名前で選べる。
+- `config list`・`where` に `supported_schema_versions` を追加した。設定の版で止まったときは `--json` の `config_errors` から理由とファイルを確認できる。
+- Skillが求めるCLIの版を `>=0.7.0,<0.8.0` にした。0.7.0より古いCLIの環境では、Skillは手の手順と同梱のスクリプトを使う。
+
 ### 求めるCLIの版の宣言
 
 - Skill `create-action-note` が前提にするCLIの版を、`SKILL.md` のFrontmatterの `metadata` に `requires-cli-tkn-action-note: ">=0.6.0,<0.7.0"` と書いた（本人の決定）。AIエージェントも、版のずれを確かめる仕組みも、ここを読む。

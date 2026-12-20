@@ -103,8 +103,8 @@ def find_everywhere(settings: Settings, **filters) -> dict:
     the folder a note was found under, and "unsearched" lists the folders that could not be read.
     """
     folders = settings.every_directory()
-    if not folders:
-        settings.directory()  # raises with how to set a place
+    if not settings.places:
+        settings.directory()  # no place at all: raises with how to set one
     seen = set()
     direct, indirect, skipped = [], [], []
     unsearched = [
