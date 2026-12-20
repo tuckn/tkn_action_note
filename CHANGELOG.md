@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- AIが読む手順（`SKILL.md`・`references/`・スクリプトの説明）から、作者の環境を名指しする記述を外した（本人の決定。公開に向けて、TknVaultへの依存を減らすため）。
+  - 置き場所：指示書に置き場所がないときは、「記録用のVaultの `working/actions/`」ではなく、「利用者共通の指示書（グローバルの指示書）が決める既定の置き場所」を使う、と書いた。それもなければ、前と同じく本人に尋ねる。
+  - 外したもの：TknVaultと会社用のVaultでの Action Note Spec への行き方、TknVaultの年のフォルダの例、TknVaultの整形（`normalize`）への言及、共通規約のMarkdown記述規約の場所、作者のほかのSkill（`search-genai-chats`・`create-ai-answer-note`・`format-action-note`）とリポジトリの名前。きっかけ（いつ記録するか）は、「AIエージェントの指示書に従う」と書いた。
+  - 影響：作者の環境では、グローバルの指示書の節が既定の置き場所（記録用のVault）を決めているので、動きは変わらない。利用者共通の指示書に既定の置き場所を書いていない環境では、フォルダの指示書にもなければ、置き場所を尋ねられる。Skillの説明（`description`）が変わる。
+  - 作者の環境の事情は、Skillの `README.md`（配らない）にだけ残した。名指しが戻らないことを、テストで確かめる。
 - 本人が確かめる差分の基準（Actionが最後に `reviewStatus: accepted` だったcommit）を探すコマンドを直した（`references/records.md`。本人の決定）。
   - 前のコマンド（`-G"^reviewStatus: accepted"`）は、スクリプトが書く二重引用符付きの値（`reviewStatus: "accepted"`）に合わず、基準を見つけられなかった。`-G"^reviewStatus: .?accepted"` にした。
   - `--follow`・`--name-status`・`-c core.quotepath=false` を足し、本人がファイル名を変えた・移した前のcommitと、そのcommitでのパス（日本語の名前も、そのまま）が分かるようにした。比べ方は、`git diff "<基準>:<基準の時点のパス>" -- "<今のパス>"` にした。基準のcommitのファイルの中身と今のファイルを直接比べるので、名前が変わっていても、中身が大きく変わっていても比べられる。

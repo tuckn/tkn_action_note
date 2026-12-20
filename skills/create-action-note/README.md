@@ -1,7 +1,8 @@
 # create-action-note — 作業の決定・現状を、どのフォルダでもActionノートに記録する
 
 作業の決定・現状を記録するActionノートを、探す・読む・作る・書き足すSkill。
-ノートの形は、TknVaultのtype `action`（版 `1.6.0`）と同じで、Actionの書き方の正本はこのSkillにある。
+ノートの形（type `action`、版 `1.6.0`）と、Actionの書き方の正本は、このSkillにある。作者のVault（TknVault）のActionも、この形である。
+AIが読む手順（`SKILL.md`・`references/`・`templates/`・`scripts/`）は、作者の環境を名指ししない（2026-12-20から）。作者の環境の事情は、このファイルにだけ書く。
 このファイルは、正本を読む人のための説明で、配備先へはコピーしない。
 AIが従う手順の正本は [SKILL.md](SKILL.md) と `references/` にある。
 
@@ -51,6 +52,7 @@ Action Note Spec（2026-12-06の版）にあった、決まりの日付と理由
 
 - 2026-12-20：Skillの正本を、専用のリポジトリ `tkn_action_note` に移した（本人の決定）。Actionは、作業の進捗と結果を複数のAIエージェントの間で共有するためのもので、1つのAIハーネスに閉じ込めないため。この後、TknVaultへの依存を減らし、決定論的な処理をCLIと設定ファイルへ移し、準備ができたら公開する（公開の優先度は高くない）。
 - 2026-12-20：本人が確かめる差分の基準を探すコマンドを、値が二重引用符付き（`reviewStatus: "accepted"`。スクリプトが書く形）でも合い、ファイル名が変わる前のcommitも辿る形に直した。前のコマンドは、引用符付きの値に合わず、基準を見つけられなかった。スクリプトは、実在しない時差、ASCII以外の大文字のタグ、UTF-8でない入力、書けない `--report` を、黙って通す・例外で落ちる代わりに、`errors` で返すようにした（リポジトリを分けたときのCodexのレビューの指摘。本人が直すと決めた）。
+- 2026-12-20：AIが読む手順から、作者の環境（TknVault、会社用のVault、共通規約、ほかのSkillの名前）を名指しする記述を外した（本人の決定。公開に向けて、TknVaultへの依存を減らすため）。指示書に置き場所がないときは、「利用者共通の指示書が決める既定の置き場所」を使う、と書いた。作者の環境では、グローバルの指示書の節が、記録用のVaultの `working/actions/` をその置き場所に決めているので、動きは変わらない。Vaultだけの事柄（年のフォルダ、Action Note Spec への行き方、整形との関係）は、Vaultの `AGENTS.md`・Action Note Spec・`scripts/frontmatter/operations.md` にある。名指しが戻らないことは、テストで確かめる。
 
 ## 流れ
 
@@ -75,12 +77,12 @@ sequenceDiagram
     U->>A: 作業の依頼、または「Actionに記録して」
     A->>I: Actionの置き場所が書いてあるか
     alt 書いていない
-        A->>A: 記録用のVaultの working/actions/ を使う
-    else Vaultもない
+        A->>A: 利用者共通の指示書が決める既定の置き場所を使う（作者の環境では、記録用のVault）
+    else それもない
         A->>U: 置き場所を尋ねる
         U-->>A: 置き場所
     end
-    A->>P: そのフォルダだけの事柄があるか（TknVaultは Action Note Spec）
+    A->>P: そのフォルダだけの事柄があるか（作者のVaultでは Action Note Spec）
     A->>R: 要る所を読む（形・記録の行・判断待ち・現在地・変えてよい範囲）
     A->>F: 対応するActionを探して、現在地を読む
     alt 見つかった
@@ -113,11 +115,11 @@ sequenceDiagram
 | 依存するもの | 種類・場所 | 使う処理 | ないとき |
 | --- | --- | --- | --- |
 | `uv` か `python`（3.11以上） | CLI | `scripts/create_note.py` を流す（標準ライブラリだけ） | `uv` がなければ `python` で流す。どちらもなければ、止めて伝える（既定） |
-| 開いているフォルダの指示書 | `AGENTS.md`・`CLAUDE.md`・`.github/copilot-instructions.md` など | Actionの置き場所を決める | 記録用のVaultの `working/actions/` を使う |
-| 記録用のVault | グローバルの指示書の節が決める場所（TknVault、または会社用のVault） | 指示書に置き場所がないときの置き場所 | 本人に置き場所を尋ねる |
-| 置き場所のフォルダの指示書と資料 | 置き場所のあるリポジトリ・Vaultの `AGENTS.md` など。TknVaultでは Action Note Spec | そのフォルダだけの事柄と、作った後の確認を確かめる | このSkillだけに従う |
+| 開いているフォルダの指示書 | `AGENTS.md`・`CLAUDE.md`・`.github/copilot-instructions.md` など | Actionの置き場所を決める | 利用者共通の指示書が決める既定の置き場所を使う |
+| 利用者共通の指示書（グローバルの指示書） | AIエージェントごとの場所。作者の環境では、節「作業の決定・現状の記録（Action）」が、きっかけと、既定の置き場所（記録用のVaultの `working/actions/`）を決める | いつ記録するか。フォルダの指示書に置き場所がないときの置き場所 | 置き場所は、本人に尋ねる |
+| 置き場所のフォルダの指示書と資料 | 置き場所のあるリポジトリ・Vaultの `AGENTS.md` など。作者のVaultでは Action Note Spec | そのフォルダだけの事柄と、作った後の確認を確かめる | このSkillだけに従う |
 | `rg` | CLI | Actionを探す | 止めて伝える（既定） |
 
 ## 確かめ方
 
-- `python -m unittest discover -s tests -p test_create_action_note.py`（このリポジトリの `tests/`）：dry-runで書かないこと、項目の順、空の項目、Frontmatterの全文がVaultの整形の直さない形であること、LF・BOMなし、上書きしないこと、本文のひな形（フルセット）、止める条件（実在しない日付と時差、大文字のタグ、UTF-8でない入力）、`--report` を書けなくてもノートを作ったことが結果で分かること、references の間のリンクが切れていないこと、差分の基準を探すコマンドが引用符付きの値と改名の前のcommitを見つけること。
+- `python -m unittest discover -s tests -p test_create_action_note.py`（このリポジトリの `tests/`）：dry-runで書かないこと、項目の順、空の項目、Frontmatterの全文がVaultの整形の直さない形であること、LF・BOMなし、上書きしないこと、本文のひな形（フルセット）、AIが読む手順が作者の環境を名指ししないこと、止める条件（実在しない日付と時差、大文字のタグ、UTF-8でない入力）、`--report` を書けなくてもノートを作ったことが結果で分かること、references の間のリンクが切れていないこと、差分の基準を探すコマンドが引用符付きの値と改名の前のcommitを見つけること。

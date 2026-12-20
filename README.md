@@ -10,7 +10,7 @@ Claude Code・Codex・GitHub Copilot・Antigravityなど、どのAIエージェ�
 - Actionノートは、ノートを集めるフォルダ（Obsidianの保管庫など）にも、個別のプロジェクトの作業フォルダにも置けます。置き場所は、作業フォルダの指示書（`AGENTS.md` など）で決めます。
 - Actionノートには、次に動くのが本人かAIか（`nextBy`・`nextStep`）、本人の判断を待つこと（判断待ち）、決定・実施・確認の記録（`Log`。根拠の会話のIDを添える）を書きます。
 
-今は非公開です。公開できる形に整えている途中で、作者の環境（TknVault）を前提にした記述が残っています。
+今は非公開です。公開できる形に整えている途中です。AIエージェントが読む手順は、作者の環境を名指ししません。Skillの `README.md`（生い立ちと決まりの経緯）には、作者の環境（TknVault）の事情が残っています。
 
 ## 構成
 
@@ -41,6 +41,6 @@ python -m unittest discover -s tests
 
 ## これから
 
-- 作者の環境（TknVault）への依存を減らす。
+- 作者の環境（TknVault）への依存を減らす。AIが読む手順からは外した（2026-12-20）。残るのは、Skillの `README.md` の経緯と、Frontmatterの項目のうち作者のノートの体系に由来するもの（`activities`・`projects`・`objectives`・`roles`）。
 - 決定論的な処理（探す、`Log` に行を足す、現在地を直すなど）を、CLIと設定ファイル（`~/.tkn/tkn_action_note/`）へ移す。今は、CLIも設定ファイルもない。
 - 準備ができたら公開する。

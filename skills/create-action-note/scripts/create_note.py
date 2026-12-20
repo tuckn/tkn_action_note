@@ -50,8 +50,8 @@ KEY_ORDER = (
     "activities", "projects", "actions", "objectives", "roles", "repositories",
     "generator", "reviewStatus", "created", "updated", "noteId",
 )
-# Written without quotes. Every other string is quoted, as TknVault's own formatter does
-# (scripts/frontmatter in the Vault), so a note made here is not reformatted there.
+# Written without quotes. Every other string is quoted, so that YAML reads it as a string
+# whatever it holds, and a formatter of frontmatter has nothing to change.
 BARE_KEYS = ("type", "noteId")
 TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
 DATE_OR_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})?$")

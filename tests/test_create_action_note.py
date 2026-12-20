@@ -57,9 +57,9 @@ class CreateActionNoteTest(unittest.TestCase):
                      "actions: []", 'repositories:\n  - "example-repo"', 'reviewStatus: "unreviewed"'):
             self.assertIn("\n" + line + "\n", "\n" + front)
 
-    def test_the_frontmatter_is_what_the_vault_formatter_leaves_unchanged(self):
-        # The whole frontmatter, in the form TknVault's `normalize --dry-run` reports `wouldChange: false`
-        # for (checked in the Vault on 2026-12-09). Only `type` and `noteId` are written without quotes.
+    def test_the_whole_frontmatter_has_a_fixed_form(self):
+        # Only `type` and `noteId` are written without quotes. The author's own frontmatter formatter
+        # leaves this form unchanged (checked on 2026-12-09), so the form must not drift.
         meta = {"description": '説明: "引用" と # を含む', "tags": ["generative-ai"], "priority": "P2: Medium",
                 "status": "Waiting", "nextBy": "ai", "nextStep": "次の一歩 [[リンク]]",
                 "started": "2026-12-01T08:00:00+09:00", "dueDate": "2026-12-31", "actions": ["[[親のAction]]"],
@@ -156,6 +156,18 @@ class CreateActionNoteTest(unittest.TestCase):
         targets = self.md_links((SKILL / "SKILL.md").read_text(encoding="utf-8"))
         for name in ("action-format.md", "records.md", "unattended.md"):
             self.assertIn(f"references/{name}", targets)
+
+    def test_what_the_agents_read_does_not_name_the_authors_own_environment(self):
+        # The Skill is to be used in any folder by anyone: the author's Vault, repositories and other
+        # Skills are named only in the Skill's README.md, which is not deployed.
+        read = [SKILL / "SKILL.md", *(SKILL / "references").glob("*.md"), *(SKILL / "templates").glob("*"),
+                *(SKILL / "scripts").glob("*.py")]
+        self.assertGreaterEqual(len(read), 6)
+        for doc in read:
+            text = doc.read_text(encoding="utf-8")
+            for name in ("TknVault", "Vault", "tkn", "Tkn", "TknFHS", "Action Note Spec", "共通規約",
+                         "search-genai-chats", "create-ai-answer-note", "format-action-note"):
+                self.assertNotIn(name, text, f"{doc.name} names {name}")
 
     def test_accepts_each_priority_and_stops_on_another(self):
         for value in ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional"):

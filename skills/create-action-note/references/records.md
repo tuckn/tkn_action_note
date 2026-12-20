@@ -1,6 +1,6 @@
 # 決定・現状の記録
 
-Actionを、その作業の決定・現状の正本とし、Codex・Claude Code・Antigravity・GitHub Copilotなど、どのAIも同じActionを読み書きする。相談の経緯や案の比較は計画のノート、恒久的な規則は仕様の文書に置き、Actionからリンクする。いつ `Log` に行を足すか（きっかけ）は、グローバルの指示書の節「作業の決定・現状の記録（Action）」に従う。
+Actionを、その作業の決定・現状の正本とし、Codex・Claude Code・Antigravity・GitHub Copilotなど、どのAIも同じActionを読み書きする。相談の経緯や案の比較は計画のノート、恒久的な規則は仕様の文書に置き、Actionからリンクする。いつ `Log` に行を足すか（きっかけ）は、AIエージェントの指示書（利用者共通の指示書や、開いているフォルダの指示書）に従う。
 
 ノートの形（ファイル名、Frontmatter、本文の区分）は [action-format.md](action-format.md)、本人がその場にいない処理の決まりは [unattended.md](unattended.md) にある。
 
@@ -68,7 +68,7 @@ AIは作業に着手するとき、対応するActionを探し、`status`、`nex
 | GitHub Copilot | session ID。`~/.copilot/session-state/<ID>/` の `<ID>` | アプリでは `ghapp://sessions/<ID>`（ツール `list_sessions_and_chats` の `app_url`）。CLIだけなら添えない |
 | ほかのアプリ | そのアプリの会話のID | アプリが示すリンク |
 
-会話のIDは、Skill `search-genai-chats` などで会話を引くときの手がかりになる。
+会話のIDは、後で会話のログを探すときの手がかりになる。
 
 ## 判断待ち
 
