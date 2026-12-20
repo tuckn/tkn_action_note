@@ -1,0 +1,267 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Create an Action note (type action) from a metadata JSON and an optional body Markdown.
+
+The script decides what must not vary between notes: the key order and quoting of the
+frontmatter, type/schemaVersion/title/created/updated/noteId/reviewStatus, the empty
+keys every Action has, and the file name `<yyyyMMdd> <title>.md` taken from the
+created date. Without --body it uses the body template next to this script.
+It never overwrites a file. Without --write it only prints what it would create.
+
+Usage:
+    uv run create_note.py --dir <folder> --meta <meta.json> --title "<title>"
+        [--body <body.md>] [--created <YYYY-MM-DDTHH:MM:SS+09:00>]
+        [--write] [--report <report.json>]
+
+Exit codes: 0 = done (or would be done), 2 = stopped (see "errors" in the JSON).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+SCHEMA_VERSION = "1.6.0"
+MAX_FILE_NAME_BYTES = 200
+MAX_TAGS = 5
+TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "body.md"
+STATUSES = ("NotStarted", "Waiting", "InProgress", "OnHold", "Completed", "Done", "Closed")
+PRIORITIES = ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional")
+NEXT_BY = ("user", "ai")
+# key -> allowed values (None = any non-empty string)
+STRING_KEYS: dict[str, tuple[str, ...] | None] = {
+    "description": None, "generator": None, "priority": PRIORITIES, "status": STATUSES,
+    "nextBy": NEXT_BY, "nextStep": None, "started": None, "dueDate": None, "reviewStatus": ("unreviewed", "draft"),
+}
+LIST_KEYS = ("tags", "activities", "projects", "actions", "objectives", "roles", "repositories")
+REQUIRED_KEYS = ("generator",)
+SET_BY_SCRIPT = ("type", "schemaVersion", "title", "created", "updated", "noteId", "completed")
+KEY_ORDER = (
+    "type", "schemaVersion", "title", "description", "tags",
+    "priority", "status", "nextBy", "nextStep", "started", "dueDate", "completed",
+    "activities", "projects", "actions", "objectives", "roles", "repositories",
+    "generator", "reviewStatus", "created", "updated", "noteId",
+)
+# Written without quotes. Every other string is quoted, as TknVault's own formatter does
+# (scripts/frontmatter in the Vault), so a note made here is not reformatted there.
+BARE_KEYS = ("type", "noteId")
+TIME_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+DATE_OR_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2})?$")
+TAG_PATTERN = re.compile(r"^[^\sA-Z/]+$")
+UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+LEADING_DATE = re.compile(r"^\d{8}\b")
+PATH_LIKE = re.compile(r"[\\/:]")
+
+
+def is_real_time(value: str) -> bool:
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def same_file(a: Path, b: Path) -> bool:
+    """True when both paths would name one file, also on Windows (case, trailing dots and spaces)."""
+    def key(path: Path) -> str:
+        resolved = path.resolve()
+        return str(resolved.parent / resolved.name.rstrip(". ")).casefold()
+    return key(a) == key(b)
+
+
+def quote(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def file_name(created: datetime, title: str) -> str:
+    safe = UNSAFE_CHARS.sub("_", title).strip().rstrip(". ")
+    return f"{created.strftime('%Y%m%d')} {safe}.md"
+
+
+def render_frontmatter(fields: dict) -> str:
+    lines = ["---"]
+    for key in KEY_ORDER:
+        value = fields.get(key)
+        if isinstance(value, list):
+            if value:
+                lines.append(f"{key}:")
+                lines.extend(f"  - {quote(item)}" for item in value)
+            else:
+                lines.append(f"{key}: []")
+        elif value is None:
+            lines.append(f"{key}:")
+        elif key in BARE_KEYS:
+            lines.append(f"{key}: {value}")
+        else:
+            lines.append(f"{key}: {quote(value)}")
+    lines.append("---")
+    return "\n".join(lines) + "\n"
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def check_meta(meta: object, errors: list[str]) -> dict:
+    if not isinstance(meta, dict):
+        errors.append("meta must be a JSON object")
+        return {}
+    fields: dict = {}
+    for key, value in meta.items():
+        if key in SET_BY_SCRIPT:
+            errors.append(f"meta must not have {key!r}; the script sets it")
+        elif key in STRING_KEYS:
+            allowed = STRING_KEYS[key]
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"{key!r} must be a non-empty string (leave the key out when there is no value)")
+            elif allowed and value.strip() not in allowed:
+                errors.append(f"{key!r} must be one of: {', '.join(allowed)}")
+            elif "\n" in value.strip():
+                errors.append(f"{key!r} must be one line")
+            else:
+                fields[key] = value.strip()
+        elif key in LIST_KEYS:
+            if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+                errors.append(f"{key!r} must be a list of non-empty strings")
+            else:
+                fields[key] = [v.strip() for v in value]
+        else:
+            errors.append(f"unknown key {key!r} (allowed: {', '.join(tuple(STRING_KEYS) + LIST_KEYS)})")
+    for key in REQUIRED_KEYS:
+        if key not in meta:
+            errors.append(f"meta needs {key!r}")
+    tags = fields.get("tags", [])
+    if len(tags) > MAX_TAGS:
+        errors.append(f"tags may have at most {MAX_TAGS} items")
+    for tag in tags:
+        if not TAG_PATTERN.match(tag):
+            errors.append(f"tag {tag!r} must be lowercase, without spaces or '/'")
+    for key in ("started", "dueDate"):
+        if key in fields and not (DATE_OR_TIME.match(fields[key]) and is_real_time(fields[key])):
+            errors.append(f"{key!r} must look like 2026-12-09 or 2026-12-09T08:00:00+09:00")
+    for name in fields.get("repositories", []):
+        if PATH_LIKE.search(name):
+            errors.append(f"repositories takes folder names, not paths or URLs: {name!r}")
+    if fields.get("status") in ("Completed", "Done", "Closed"):
+        errors.append("a new Action cannot start as Completed, Done or Closed")
+    return fields
+
+
+def check_body(body: str, errors: list[str]) -> str:
+    body = body.lstrip("\n").rstrip() + "\n"
+    if body.startswith("---\n"):
+        errors.append("body must not have frontmatter; put the fields in --meta")
+    elif body.startswith("# "):
+        errors.append("body must not start with '# <title>'; the title goes in the frontmatter")
+    return body
+
+
+def build(args: argparse.Namespace) -> tuple[dict, str | None]:
+    errors: list[str] = []
+    title = args.title.strip()
+    if not title:
+        errors.append("--title is empty")
+    elif LEADING_DATE.match(title):
+        errors.append("--title must not start with a date; the script puts the created date in the file name")
+    created_text = args.created or datetime.now().astimezone().replace(microsecond=0).isoformat()
+    created = None
+    if TIME_PATTERN.match(created_text) and is_real_time(created_text):
+        created = datetime.fromisoformat(created_text)
+    else:
+        errors.append(f"--created must look like 2026-12-09T08:00:00+09:00: {created_text!r}")
+
+    try:
+        meta = json.loads(read_text(Path(args.meta)))
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append(f"cannot read --meta: {exc}")
+        meta = {}
+    fields = check_meta(meta, errors)
+
+    body_path = Path(args.body) if args.body else TEMPLATE
+    try:
+        body = check_body(read_text(body_path), errors)
+    except OSError as exc:
+        errors.append(f"cannot read the body ({body_path}): {exc}")
+        body = ""
+
+    folder = Path(args.dir)
+    path = None
+    if created and title:
+        name = file_name(created, title)
+        if len(name.encode("utf-8")) > MAX_FILE_NAME_BYTES:
+            errors.append(f"file name is longer than {MAX_FILE_NAME_BYTES} bytes; shorten --title")
+        path = folder / name
+        if path.exists():
+            errors.append(f"file already exists: {path}")
+
+    result: dict = {"written": False, "path": str(path) if path else None, "title": title}
+    if errors:
+        result["errors"] = errors
+        return result, None
+
+    note_id = str(uuid.uuid4())
+    for key in LIST_KEYS:
+        fields.setdefault(key, [])
+    fields.setdefault("status", "NotStarted")
+    fields.setdefault("reviewStatus", "unreviewed")
+    fields.update({
+        "type": "action",
+        "schemaVersion": SCHEMA_VERSION,
+        "title": title,
+        "created": created_text,
+        "updated": created_text,
+        "noteId": note_id,
+    })
+    result.update({
+        "created": created_text, "noteId": note_id, "folderExists": folder.is_dir(),
+        "bodyFromTemplate": args.body is None,
+    })
+    return result, render_frontmatter(fields) + "\n" + body
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dir", required=True, help="folder to create the note in")
+    parser.add_argument("--meta", required=True, help="JSON with generator, description, status, repositories, ...")
+    parser.add_argument("--title", required=True, help="title of the note (no date); also the file name")
+    parser.add_argument("--body", help="Markdown body without frontmatter; default is the body template")
+    parser.add_argument("--created", help="created/updated time, e.g. 2026-12-09T08:00:00+09:00; default is now")
+    parser.add_argument("--write", action="store_true", help="write the note; without this, only print the plan")
+    parser.add_argument("--report", help="also write the result JSON here (a file that does not exist yet)")
+    args = parser.parse_args(argv)
+
+    result, content = build(args)
+    report = Path(args.report) if args.report else None
+    if report and report.exists():
+        result.setdefault("errors", []).append(f"report already exists: {report}")
+        report, content = None, None
+    elif report and result["path"] and same_file(report, Path(result["path"])):
+        result.setdefault("errors", []).append("--report must not be the note itself")
+        report, content = None, None
+    if content is not None and args.write:
+        path = Path(result["path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        result["written"] = True
+    if report:
+        report.parent.mkdir(parents=True, exist_ok=True)
+        with report.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    printed = dict(result)
+    if content is not None and not args.write:
+        printed["content"] = content
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(printed, ensure_ascii=False, indent=2))
+    return 2 if "errors" in result else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

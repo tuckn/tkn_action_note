@@ -1,0 +1,196 @@
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parents[1] / "skills" / "create-action-note"
+SCRIPT = SKILL / "scripts" / "create_note.py"
+BODY = "## 1. Context (Background / As-Is / Issue / Why now)\n\n- **Background**:\n  - 経緯。\n\n## 5. Log\n\n### 2026-12-09\n\n- DONE (Claude Code): このActionを作った。根拠: Claude Code abc\n"
+META = {
+    "description": "手順書を作る。",
+    "status": "InProgress",
+    "started": "2026-12-09",
+    "nextBy": "user",
+    "nextStep": "判断待ち1件：置き場所",
+    "repositories": ["example-repo"],
+    "generator": "Claude Code (Opus 5.5)",
+}
+KEYS = ["type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
+        "started", "dueDate", "completed", "activities", "projects", "actions", "objectives", "roles",
+        "repositories", "generator", "reviewStatus", "created", "updated", "noteId"]
+
+
+class CreateActionNoteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.out = self.root / "notes" / "actions"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_script(self, meta=META, body=BODY, *extra, title="手順書を作る: example-repo"):
+        (self.root / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        args = [sys.executable, str(SCRIPT), "--dir", str(self.out), "--meta", str(self.root / "meta.json"),
+                "--title", title, "--created", "2026-12-09T08:00:00+09:00", *extra]
+        if body is not None:
+            (self.root / "body.md").write_bytes(("\ufeff" + body.replace("\n", "\r\n")).encode("utf-8"))
+            args += ["--body", str(self.root / "body.md")]
+        proc = subprocess.run(args, capture_output=True, encoding="utf-8")
+        return proc.returncode, json.loads(proc.stdout)
+
+    def test_dry_run_prints_the_note_without_writing(self):
+        code, result = self.run_script()
+        self.assertEqual(code, 0)
+        self.assertFalse(result["written"])
+        self.assertFalse(self.out.exists())
+        self.assertTrue(result["path"].endswith("20261209 手順書を作る_ example-repo.md"))
+        front = result["content"].split("---\n")[1]
+        self.assertEqual([line.split(":")[0] for line in front.splitlines() if not line.startswith(" ")], KEYS)
+        for line in ("type: action", 'schemaVersion: "1.6.0"', "tags: []", "priority:", 'status: "InProgress"',
+                     'nextBy: "user"', 'nextStep: "判断待ち1件：置き場所"', 'started: "2026-12-09"', "completed:",
+                     "actions: []", 'repositories:\n  - "example-repo"', 'reviewStatus: "unreviewed"'):
+            self.assertIn("\n" + line + "\n", "\n" + front)
+
+    def test_the_frontmatter_is_what_the_vault_formatter_leaves_unchanged(self):
+        # The whole frontmatter, in the form TknVault's `normalize --dry-run` reports `wouldChange: false`
+        # for (checked in the Vault on 2026-12-09). Only `type` and `noteId` are written without quotes.
+        meta = {"description": '説明: "引用" と # を含む', "tags": ["generative-ai"], "priority": "P2: Medium",
+                "status": "Waiting", "nextBy": "ai", "nextStep": "次の一歩 [[リンク]]",
+                "started": "2026-12-01T08:00:00+09:00", "dueDate": "2026-12-31", "actions": ["[[親のAction]]"],
+                "repositories": ["example-repo"], "generator": "Codex", "reviewStatus": "draft"}
+        code, result = self.run_script(meta, BODY, title="題")
+        self.assertEqual(code, 0)
+        expected = "\n".join([
+            "type: action", 'schemaVersion: "1.6.0"', 'title: "題"', 'description: "説明: \\"引用\\" と # を含む"',
+            "tags:", '  - "generative-ai"', 'priority: "P2: Medium"', 'status: "Waiting"', 'nextBy: "ai"',
+            'nextStep: "次の一歩 [[リンク]]"', 'started: "2026-12-01T08:00:00+09:00"', 'dueDate: "2026-12-31"',
+            "completed:", "activities: []", "projects: []", "actions:", '  - "[[親のAction]]"', "objectives: []",
+            "roles: []", "repositories:", '  - "example-repo"', 'generator: "Codex"', 'reviewStatus: "draft"',
+            'created: "2026-12-09T08:00:00+09:00"', 'updated: "2026-12-09T08:00:00+09:00"',
+            f"noteId: {result['noteId']}", ""])
+        self.assertEqual(result["content"].split("---\n")[1], expected)
+
+    def test_write_creates_an_lf_utf8_note_and_never_overwrites(self):
+        code, result = self.run_script(META, BODY, "--write")
+        self.assertEqual(code, 0)
+        data = Path(result["path"]).read_bytes()
+        self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn(b"\r", data)
+        self.assertTrue(data.decode("utf-8").endswith("---\n\n" + BODY))
+
+        code, result = self.run_script(META, BODY, "--write")
+        self.assertEqual(code, 2)
+        self.assertIn("file already exists", " ".join(result["errors"]))
+
+    def test_uses_the_body_template_and_defaults_when_only_the_generator_is_given(self):
+        code, result = self.run_script({"generator": "Codex"}, None)
+        self.assertEqual(code, 0)
+        self.assertTrue(result["bodyFromTemplate"])
+        self.assertIn('\nstatus: "NotStarted"\n', result["content"])
+        self.assertIn('\nreviewStatus: "unreviewed"\n', result["content"])
+        self.assertIn("\ndescription:\n", result["content"])
+        template = (SKILL / "templates" / "body.md").read_text(encoding="utf-8")
+        self.assertTrue(result["content"].endswith("---\n\n" + template))
+        self.assertNotIn("Action Note Spec", template)
+
+    def test_the_body_template_is_the_full_set(self):
+        text = (SKILL / "templates" / "body.md").read_text(encoding="utf-8")
+        for fence in ("```", "~~~"):
+            self.assertNotIn(fence, text)  # no code fence that would hide the headings
+        guide = re.compile(r"\{\{[^{}]*\S[^{}]*\}\}")
+        # The full set: the five parts, Sources under Context, Visible output under Notes, in this order, once each.
+        headings, parts, current = [""], {"": []}, ""
+        for line in text.splitlines():
+            if line.startswith("#"):
+                current = line
+                headings.append(line)
+                parts[current] = []
+            elif line.strip():
+                parts[current].append(line)
+        self.assertEqual(headings, [
+            "", "## 1. Context (Background / As-Is / Issue / Why now)", "### Sources",
+            "## 2. Goal (To-Be / End state / Desired outcome)", "## 3. Gaps & Actions", "## 4. Notes",
+            "### Visible output", "## 5. Log"])
+        # Each part, and the text before the first heading, starts with a guide text that is not empty.
+        for heading, body in parts.items():
+            self.assertTrue(body and guide.fullmatch(body[0]), f"no guide text under {heading or 'the top'}")
+        # The labels sit in their own part, in order, each with a guide text nested under it.
+        labelled = {"## 1. Context (Background / As-Is / Issue / Why now)": ["Background", "As-Is", "Issue", "Why now"],
+                    "## 2. Goal (To-Be / End state / Desired outcome)": ["To-Be", "End state", "Constraints"]}
+        for heading, body in parts.items():
+            expected = labelled.get(heading, [])
+            self.assertEqual([line for line in body if line.startswith("- **")], [f"- **{n}**:" for n in expected])
+            for name in expected:
+                nested = body[body.index(f"- **{name}**:") + 1]
+                self.assertTrue(nested.startswith("  - ") and guide.fullmatch(nested[4:]), f"no guide under {name}")
+        self.assertIn("- [ ]", [line.rstrip() for line in parts["## 3. Gaps & Actions"]])
+
+    @staticmethod
+    def md_links(text):
+        """Targets of Markdown links to .md files outside inline code: plain or <angle-bracketed>,
+        with a #fragment and a "title", 'title' or (title)."""
+        # Blank out code spans (`x`, ``x``) with the same length, so no new link is made by joining text.
+        text = re.sub(r"(`+)[^\n]*?\1", lambda m: " " * len(m.group(0)), text)
+        pattern = (r"\[[^\]\n]*\]\((?:<([^>]+?\.md)(?:#[^>]*)?>|([^)\s]+?\.md)(?:#[^)\s]*)?)"
+                   r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
+        return [a or b for a, b in re.findall(pattern, text)]
+
+    def test_md_links_finds_every_link_form(self):
+        self.assertEqual(
+            self.md_links('[a](x.md "t") [b](<y z.md#c>) [c](r/w.md#d) [d](p.md \'t\') [e](q.md (t)) [f](https://e.com)'
+                          ' `[g](code.md)` ``[h](code2.md)`` [i]`x`(no.md) j](no.md)'),
+            ["x.md", "y z.md", "r/w.md", "p.md", "q.md"])
+
+    def test_the_format_references_link_to_files_that_exist(self):
+        for doc in [SKILL / "SKILL.md", SKILL / "README.md", *(SKILL / "references").glob("*.md")]:
+            for target in self.md_links(doc.read_text(encoding="utf-8")):
+                if "://" in target:
+                    continue
+                self.assertTrue((doc.parent / target).is_file(), f"{doc.name} links to a missing {target}")
+        targets = self.md_links((SKILL / "SKILL.md").read_text(encoding="utf-8"))
+        for name in ("action-format.md", "records.md", "unattended.md"):
+            self.assertIn(f"references/{name}", targets)
+
+    def test_accepts_each_priority_and_stops_on_another(self):
+        for value in ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional"):
+            code, result = self.run_script({**META, "priority": value})
+            self.assertEqual(code, 0, value)
+            self.assertIn(f'\npriority: "{value}"\n', result["content"])
+        for value in ("P0", "P5: Other"):
+            code, result = self.run_script({**META, "priority": value})
+            self.assertEqual(code, 2, value)
+            self.assertIn("'priority' must be one of", " ".join(result["errors"]))
+
+    def test_stops_on_bad_metadata(self):
+        meta = {"noteId": "x", "status": "Completed", "priority": "High", "tags": ["Bad Tag"],
+                "repositories": ["C:/path/to/repo"], "started": "12/9", "foo": 1}
+        code, result = self.run_script(meta, "# 題\n\n本文\n", title="20261209 題")
+        self.assertEqual(code, 2)
+        errors = " ".join(result["errors"])
+        for part in ("'noteId'", "cannot start as Completed", "'priority' must be one of", "'Bad Tag'",
+                     "not paths or URLs", "'started' must look like", "unknown key 'foo'", "needs 'generator'",
+                     "'# <title>'", "must not start with a date"):
+            self.assertIn(part, errors)
+
+
+    def test_stops_on_dates_that_do_not_exist_and_on_a_report_that_is_the_note(self):
+        code, result = self.run_script({**META, "started": "2026-02-30", "dueDate": "2026-13-01"})
+        self.assertEqual(code, 2)
+        self.assertEqual(sum("must look like" in e for e in result["errors"]), 2)
+
+        note = self.out / "20261209 手順書を作る_ example-repo.md"
+        code, result = self.run_script(META, BODY, "--write", "--report", str(note))
+        self.assertEqual(code, 2)
+        self.assertIn("must not be the note itself", " ".join(result["errors"]))
+        self.assertFalse(note.exists())
+        code, result = self.run_script(META, BODY, "--write", "--report", str(note).upper() + ". ")
+        self.assertEqual(code, 2)
+        self.assertFalse(note.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
