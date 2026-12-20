@@ -18,7 +18,7 @@ Actionの書き方は、TknVaultの Action Note Spec にだけあり、Vaultの�
 - Vaultの Action Note Spec には、Vaultだけの事柄（`working/actions/{year}` の置き方、Baseでの一覧、親から子へのリンク、古い形のActionの読み方）だけを残した（2026-12-16に、さらに薄くした。下の「決まりの経緯」）。ほかの仕様が節へのリンクで使う見出しは、このSkillを指す短い節として残した。
 - Vaultでも、Actionを `scripts/create_note.py` で作る（2026-12-09に本人が決めた。このPCでは、ほとんどのActionをVaultに置くので、Skillの既定の処理だけでVaultに合うノートを作れるようにするため）。同じ日の前の版は、Vaultでは共通の作成コマンド `scripts/frontmatter/create.cjs` で作るとしていた。スクリプトは、Vaultの整形（`normalize`）が直さない形（`type` と `noteId` のほかの文字列を二重引用符で囲む）で書く。スクリプトはVaultのschemaを読まないので、Vaultのschemaでactionの項目・順・値を変えたら、スクリプトと `references/action-format.md` も合わせる（この決まりは、Vaultの `scripts/frontmatter/operations.md` にある）。Vaultのschemaにだけある任意の項目（`aliases`・`cover`・`nouns`）は、スクリプトでは書けない（要るときは、作った後に足す）。`create.cjs` は、QuickAddと、ほかのtypeのノートが使うので、Vaultに残っている。
 - 本文のひな形は、QuickAddがVaultの `templates/bodies/template-body-action.md` を使うので、Vaultにも同じ内容を置く（最後の案内文が指す先だけ違う）。ひな形を変えたら、Vaultのひな形も合わせる。
-- いつ記録するか（きっかけ）は、グローバルの指示書の節「作業の決定・現状の記録（Action）」にだけ書き、このSkillには写していない。この節の正本は、リポジトリ `tkn-agent-harness` にある。
+- いつ使うか（きっかけ）は、2026-12-20から、`SKILL.md` の「いつ使うか」と説明（`description`）にある（下の「決まりの経緯」）。それまでは、グローバルの指示書の節「作業の決定・現状の記録（Action）」にだけ書き、このSkillには写していなかった。この節の正本は、リポジトリ `tkn-agent-harness` にある。
 - 2026-12-20に、このSkillの正本を、リポジトリ `tkn-agent-harness` の `user/skills/create-action-note/` から、このリポジトリ（`tkn_action_note`）へ移した。各AIの読む場所へ配るのは、前と同じく `tkn-agent-harness` の `tools/deploy.py` である。
 - 決まりの経緯は、下の「決まりの経緯」に置く。`SKILL.md` と `references/` には、手順と決まりだけを書く。
 
@@ -55,6 +55,7 @@ Action Note Spec（2026-12-06の版）にあった、決まりの日付と理由
 - 2026-12-20：AIが読む手順から、作者の環境（TknVault、会社用のVault、共通規約、ほかのSkillの名前）を名指しする記述を外した（本人の決定。公開に向けて、TknVaultへの依存を減らすため）。指示書に置き場所がないときは、「利用者共通の指示書が決める既定の置き場所」を使う、と書いた。作者の環境では、グローバルの指示書の節が、記録用のVaultの `working/actions/` をその置き場所に決めているので、動きは変わらない。Vaultだけの事柄（年のフォルダ、Action Note Spec への行き方、整形との関係）は、Vaultの `AGENTS.md`・Action Note Spec・`scripts/frontmatter/operations.md` にある。名指しが戻らないことは、テストで確かめる。
 - 2026-12-20：決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）を、CLI `tkn-action-note`（版0.1.0）に移し、置き場所を設定ファイルで持てるようにした（本人の決定。Skillを、CLIを包む薄い手順にする方針のため）。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、`noteId` での探し直しは、AIが手で行うと守り損ねることがあった。CLIを入れていないPC（会社のPCなど）でもSkillが止まらないように、CLIがないときの手順を残し、Actionを作るスクリプトはパッケージの中のファイルと同じ内容にした。下の図は、CLIがないときの流れである。CLIがあるときは、図の「探す」「Logに行を足す」「作る」を、CLIのコマンドが行う。
 - 2026-12-20：CLIの設定で、ファイル名の先頭の形（`file_name_prefix`）、フォルダの分け方（`folder_pattern`）、名前付きの複数の置き場所（`places`・`default_place`）を決められるようにした（本人の依頼。CLIの版0.2.0と0.3.0）。版0.4.0で、Frontmatterの項目を足す・外す設定（`frontmatter`）と、本文のひな形の差し替え（`body_template`）も足した。項目は、核（外せない）・標準（外せる）・独自（足せる）の3層に分けた。`activities`・`projects`・`objectives`・`roles` は作者のノートの体系に由来する項目だが、作者のVaultと会社のPCのSkillが今の形に頼っているので、既定には残し、設定で外せるようにした。置き場所ごとに形を変えられる。置き場所の指示書が形を決めているときは、設定より指示書を優先し、引数で渡す。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す。
+- 2026-12-20：きっかけ（いつActionを探し、いつ記録するか）を、Skillの中（`SKILL.md` の「いつ使うか」と `description`）に持たせた（本人の決定。「指示書でなく、作業フォルダにこのSkillがあれば動く」形にするため）。指示書に決まりがあれば、そちらが先である。作者の環境では、グローバルの指示書の節が今もきっかけを決めている。同じ日に、`activities`・`projects`・`objectives`・`roles` を既定の項目から外した（本人の決定。最近使っておらず、要るときは手かAIで足す。CLIの版0.5.0）。ライセンスはMIT、文書は日本語、と本人が決めた。
 
 ## 流れ
 

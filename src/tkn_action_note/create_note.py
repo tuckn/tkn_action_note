@@ -50,13 +50,13 @@ STRING_KEYS: dict[str, tuple[str, ...] | None] = {
     "description": None, "generator": None, "priority": PRIORITIES, "status": STATUSES,
     "nextBy": NEXT_BY, "nextStep": None, "started": None, "dueDate": None, "reviewStatus": ("unreviewed", "draft"),
 }
-LIST_KEYS = ("tags", "activities", "projects", "actions", "objectives", "roles", "repositories")
+LIST_KEYS = ("tags", "actions", "repositories")
 REQUIRED_KEYS = ("generator",)
 SET_BY_SCRIPT = ("type", "schemaVersion", "title", "created", "updated", "noteId", "completed")
 KEY_ORDER = (
     "type", "schemaVersion", "title", "description", "tags",
     "priority", "status", "nextBy", "nextStep", "started", "dueDate", "completed",
-    "activities", "projects", "actions", "objectives", "roles", "repositories",
+    "actions", "repositories",
     "generator", "reviewStatus", "created", "updated", "noteId",
 )
 # The script and the commands that read a note rely on these: a place cannot leave them out.
@@ -393,7 +393,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         "list or string, AFTER the field it follows (default: before generator); may be repeated")
     parser.add_argument("--omit-field", action="append", metavar="NAME",
                         help="a field this place does not use (description, tags, priority, started, dueDate, "
-                        "activities, projects, actions, objectives, roles); may be repeated")
+                        "actions); may be repeated")
     parser.add_argument("--created", help="created/updated time, e.g. 2026-12-09T08:00:00+09:00; default is now")
     parser.add_argument("--file-name-prefix", help='what the file name starts with, before the title: a date '
                         'pattern of yyyy MM dd HH mm ss Z (offset, +0900) and T; default is "yyyyMMdd " '

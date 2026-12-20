@@ -14,7 +14,7 @@ WHEN = "2025-12-31T23:59:59-05:00"
 UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "body_template",
                        "extra_fields", "omit_fields", "default_place", "place"), "default")
 KEYS = ("type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
-        "started", "dueDate", "completed", "activities", "projects", "actions", "objectives", "roles",
+        "started", "dueDate", "completed", "actions",
         "repositories", "generator", "reviewStatus", "created", "updated", "noteId")
 NEW = ("new", "--meta", "meta.json", "--title", "日本語の題", "--created", WHEN)
 REASON = ("--actor", "Example", "--basis", "試験 123")
@@ -66,7 +66,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.4.0", self.run_cli("--version").stdout)
+        self.assertIn("0.5.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -311,7 +311,7 @@ class CliTests(unittest.TestCase):
         (self.cwd / "body.md").write_text("## 自分のひな形\n", encoding="utf-8")
         self.user.write_bytes(
             b'schema_version: "1.3.0"\nactions_dir: notes\nbody_template: body.md\nfrontmatter:\n'
-            b"  omit_fields: [activities, projects, objectives, roles]\n  extra_fields:\n"
+            b"  omit_fields: [started, dueDate]\n  extra_fields:\n"
             b"    - name: customer\n      type: string\n      after: description\n"
             b"    - name: reviewers\n      type: list\n"
             b"    - name: ticket\n      type: string\n      after: description\n"
@@ -322,7 +322,7 @@ class CliTests(unittest.TestCase):
                          ["customer:string:description", "reviewers:list", "ticket:string:description"])
         self.assertEqual(where["frontmatter"]["fields"], [
             "type", "schemaVersion", "title", "description", "customer", "ticket", "tags", "priority", "status",
-            "nextBy", "nextStep", "started", "dueDate", "completed", "actions", "repositories", "reviewers",
+            "nextBy", "nextStep", "completed", "actions", "repositories", "reviewers",
             "generator", "reviewStatus", "created", "updated", "noteId"])
         self.assertEqual(where["body_template"], str(self.cwd / "body.md"))
         self.assertEqual(where["places"]["plain"]["frontmatter"], {
@@ -337,20 +337,20 @@ class CliTests(unittest.TestCase):
         self.assertTrue(text.endswith("---\n\n## 自分のひな形\n"))
         self.assertIn('\ndescription:\ncustomer: "例の会社"\nticket:\ntags: []\n', text)
         self.assertIn('\nrepositories: []\nreviewers:\n  - "a"\n  - "b"\ngenerator: "x"\n', text)
-        self.assertNotIn("activities", text)
+        self.assertNotIn("dueDate", text)
         # The note is read and changed like any other.
         self.assertEqual(self.cli("find")["count"], 1)
         self.cli("log", result["path"], *LOG)
         self.assertIn('customer: "例の会社"', Path(result["path"]).read_text(encoding="utf-8"))
         # A field that is left out, or is not a field of the place, stops the creation.
-        for key, value in (("roles", ["a"]), ("unknown", "x"), ("reviewers", "one"), ("customer", ["x"])):
+        for key, value in (("dueDate", "2026-12-31"), ("unknown", "x"), ("reviewers", "one"), ("customer", ["x"])):
             (self.cwd / "bad.json").write_text(json.dumps({"generator": "x", key: value}), encoding="utf-8")
             self.assertIn(key, self.cli("new", "--meta", "bad.json", "--title", "題", code=2)["errors"][0])
         # A place sets its own fields and template: here the bundled template and the usual fields.
         plain = self.cli(*own, "--place", "plain", code=2)["errors"][0]
         self.assertIn("customer", plain)
         usual = self.cli(*NEW, "--place", "plain")["content"]
-        self.assertIn("\nactivities: []\n", usual)
+        self.assertIn("\ndueDate:\n", usual)
         self.assertNotIn("priority", usual.split("---")[1])
         self.assertIn("## 1. Context", usual)
         # Options of the run replace the settings.
@@ -366,7 +366,7 @@ class CliTests(unittest.TestCase):
         only = self.cli(*NEW, "--standard-fields", "--omit-field", "tags")["content"].split("---")[1]
         self.assertNotIn("customer", only)
         self.assertNotIn("\ntags:", only)
-        self.assertIn("\nroles: []", only)
+        self.assertIn("\ndueDate:", only)
         # Fields from two files are checked together; a template that is not there stops the creation.
         self.local.parent.mkdir(parents=True)
         self.local.write_bytes(b'schema_version: "1.3.0"\nfrontmatter:\n  omit_fields: [description]\n')

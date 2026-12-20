@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Skillだけで動く・既定の項目を減らす（CLI 0.5.0）
+
+- **既定の項目から、`activities`・`projects`・`objectives`・`roles` を外した**（本人の決定。非互換の変更）。新しく作るActionには、この4つの項目が入らなくなり、`--meta` のJSONに書くと、作らずに止まる。
+  - 使う置き場所では、設定の `frontmatter.extra_fields`（スクリプトでは `--extra-field`）に、`activities:list:completed`・`projects:list:activities`・`objectives:list:actions`・`roles:list:objectives` の順に足すと、前と同じ項目と並びになる。
+  - 既にあるActionは変わらない。探す・読む・記録するコマンドは、この項目を持つノートもそのまま扱う。
+  - 設定の `omit_fields` にこの4つの名前を書いていた場合は、消す（項目でない名前として止まる）。
+  - 作るノートの `schemaVersion` は `1.6.0` のままにした。
+- きっかけ（いつActionを探し、いつ記録するか）を、Skillの中に持たせた（本人の決定）。`SKILL.md` に「いつ使うか」を足し、説明（`description`）の先頭に書いた。指示書に何も書かなくても、Skillを置いた作業フォルダだけで動く。指示書に別の決まりがあれば、そちらが先。
+- ライセンスをMITにした（`LICENSE`）。文書は日本語にする、と決めた。
+- `templates/body.md` と `references/action-format.md` の、「上位の願いは `objectives` で示す」を、「目標を指す項目があれば、そこで示す」に直した。
 ### Frontmatterの項目とひな形（CLI 0.4.0）
 
 - 設定に、`frontmatter`（`extra_fields` で項目を足し、`omit_fields` で外す）と、`body_template`（本文のひな形のファイル）を足した（本人の決定）。どちらも、最上位にも、置き場所（`places`）ごとにも書ける。

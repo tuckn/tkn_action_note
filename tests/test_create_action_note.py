@@ -21,7 +21,7 @@ META = {
     "generator": "Claude Code (Opus 5.5)",
 }
 KEYS = ["type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
-        "started", "dueDate", "completed", "activities", "projects", "actions", "objectives", "roles",
+        "started", "dueDate", "completed", "actions",
         "repositories", "generator", "reviewStatus", "created", "updated", "noteId"]
 
 
@@ -70,8 +70,8 @@ class CreateActionNoteTest(unittest.TestCase):
             "type: action", 'schemaVersion: "1.6.0"', 'title: "題"', 'description: "説明: \\"引用\\" と # を含む"',
             "tags:", '  - "generative-ai"', 'priority: "P2: Medium"', 'status: "Waiting"', 'nextBy: "ai"',
             'nextStep: "次の一歩 [[リンク]]"', 'started: "2026-12-01T08:00:00+09:00"', 'dueDate: "2026-12-31"',
-            "completed:", "activities: []", "projects: []", "actions:", '  - "[[親のAction]]"', "objectives: []",
-            "roles: []", "repositories:", '  - "example-repo"', 'generator: "Codex"', 'reviewStatus: "draft"',
+            "completed:", "actions:", '  - "[[親のAction]]"',
+            "repositories:", '  - "example-repo"', 'generator: "Codex"', 'reviewStatus: "draft"',
             'created: "2026-12-09T08:00:00+09:00"', 'updated: "2026-12-09T08:00:00+09:00"',
             f"noteId: {result['noteId']}", ""])
         self.assertEqual(result["content"].split("---\n")[1], expected)
@@ -233,10 +233,10 @@ class CreateActionNoteTest(unittest.TestCase):
     def test_the_script_adds_and_leaves_out_fields(self):
         meta = {**META, "owner": "山田", "watchers": ["a"]}
         code, result = self.run_script(meta, BODY, "--extra-field", "owner:string:title", "--extra-field",
-                                       "watchers:list", "--omit-field", "roles", "--omit-field", "dueDate")
+                                       "watchers:list", "--omit-field", "priority", "--omit-field", "dueDate")
         self.assertEqual(code, 0, result)
         front = result["content"].split("---\n")[1]
-        expected = [key for key in KEYS if key not in ("roles", "dueDate")]
+        expected = [key for key in KEYS if key not in ("priority", "dueDate")]
         expected.insert(expected.index("title") + 1, "owner")
         expected.insert(expected.index("generator"), "watchers")
         self.assertEqual([line.split(":")[0] for line in front.splitlines() if not line.startswith(" ")], expected)
@@ -261,14 +261,32 @@ class CreateActionNoteTest(unittest.TestCase):
         for extra, part in ((("--omit-field", "status"), "cannot be left out"), (("--omit-field", "x"), "not a field"),
                             (("--extra-field", "tags:list"), "already a field"),
                             (("--extra-field", "owner"), "must be list or string"),
-                            (("--extra-field", "owner:string:roles", "--omit-field", "roles"), "not a field here"),
+                            (("--extra-field", "owner:string:priority", "--omit-field", "priority"), "not a field here"),
                             (("--extra-field", "9x:list"), "ASCII letters")):
             code, result = self.run_script(META, BODY, *extra)
             self.assertEqual(code, 2, extra)
             self.assertIn(part, " ".join(result["errors"]))
-        code, result = self.run_script({**META, "roles": ["a"]}, BODY, "--omit-field", "roles")
+        code, result = self.run_script({**META, "tags": ["a"]}, BODY, "--omit-field", "tags")
         self.assertEqual(code, 2)
         self.assertIn("not used in this place", " ".join(result["errors"]))
+
+    def test_the_four_fields_of_the_earlier_form_can_be_added_back_in_place(self):
+        # Until 0.4.0 every Action had activities, projects, objectives and roles. A place that
+        # keeps that form gives them as extra fields, and gets the earlier order.
+        earlier = [x for name in ("activities:list:completed", "projects:list:activities",
+                                  "objectives:list:actions", "roles:list:objectives")
+                   for x in ("--extra-field", name)]
+        code, result = self.run_script({**META, "roles": ["[[役割]]"]}, BODY, *earlier)
+        self.assertEqual(code, 0, result)
+        front = result["content"].split("---\n")[1]
+        self.assertEqual([line.split(":")[0] for line in front.splitlines() if not line.startswith(" ")], [
+            "type", "schemaVersion", "title", "description", "tags", "priority", "status", "nextBy", "nextStep",
+            "started", "dueDate", "completed", "activities", "projects", "actions", "objectives", "roles",
+            "repositories", "generator", "reviewStatus", "created", "updated", "noteId"])
+        self.assertIn('\nactivities: []\nprojects: []\nactions: []\nobjectives: []\nroles:\n  - "[[役割]]"\n', front)
+        code, result = self.run_script({**META, "roles": ["[[役割]]"]}, BODY)
+        self.assertEqual(code, 2)
+        self.assertIn("unknown key 'roles'", " ".join(result["errors"]))
 
     def test_stops_on_a_tag_with_any_uppercase_letter(self):
         for tag in ("Äpfel", "ΑΒΓ", "Tag", "ℂode"):  # ℂ is uppercase and has no lowercase form

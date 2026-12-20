@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.4.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.5.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -188,7 +188,7 @@ schema_version: "1.3.0"
 actions_dir: ~/actions
 body_template: ~/.tkn/action_note/body.md
 frontmatter:
-  omit_fields: [activities, projects, objectives, roles]
+  omit_fields: [priority, dueDate]
   extra_fields:
     - name: customer        # 英数字と _
       type: string          # string（1行の文字列）か list（文字列の一覧）
@@ -200,7 +200,7 @@ frontmatter:
 | 層 | 項目 | 設定でできること |
 | --- | --- | --- |
 | 核 | `type`・`schemaVersion`・`title`・`status`・`nextBy`・`nextStep`・`completed`・`repositories`・`generator`・`reviewStatus`・`created`・`updated`・`noteId` | なし。コマンドが読み書きするので、外せません |
-| 標準 | `description`・`tags`・`priority`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles` | `omit_fields` で外せます |
+| 標準 | `description`・`tags`・`priority`・`started`・`dueDate`・`actions` | `omit_fields` で外せます |
 | 独自 | `extra_fields` に書いた項目 | 足して、置く場所を決められます |
 
 - 足した項目は、`new` の `--meta` のJSONに書けます。外した項目を書くと、作らずに止まります。値のない項目は、今までどおりキーだけ（一覧は `[]`）を書きます。
@@ -209,7 +209,7 @@ frontmatter:
 - その回だけ変えるときは、`new --extra-field NAME:TYPE[:AFTER]`・`--omit-field NAME`・`--body-template <ファイル>` を使います（設定の一覧を置き換えます）。設定が足す・外す項目を使わず、既定の項目で作るときは、`new --standard-fields` を付けます。
 - 足した項目は、`after` に書いた項目のすぐ後ろに置きます。同じ項目の後ろに複数を足すと、書いた順に並びます。足した項目の後ろに、さらに別の項目を足すこともできます（その項目は、後ろに足した項目と一緒に動きます）。
 - 既にあるActionは、設定を変えても変わりません。`find`・`show`・`log`・`set` は、どの項目を持つノートも扱い、知らない項目はそのまま残します。
-- 既定（何も書かないとき）の項目は、前と同じです。`activities`・`projects`・`objectives`・`roles` は、作者のノートの体系に由来する項目で、今は既定に入っています。使わない場合は、上の例のように外してください。
+- 版0.4.0までの既定にあった `activities`・`projects`・`objectives`・`roles`（作者のノートの体系に由来する項目）は、版0.5.0で既定から外しました。使う置き場所では、`extra_fields` に、`activities`（`type: list`、`after: completed`）、`projects`（`after: activities`）、`objectives`（`after: actions`）、`roles`（`after: objectives`）の順に書くと、前と同じ並びになります。
 
 日付の形（`file_name_prefix` と `folder_pattern`）：
 
@@ -303,7 +303,11 @@ Gitの履歴や未コミットの変更の確認、判断待ちの削除、本�
 ## Skillだけを使う
 
 `skills/create-action-note/` をエージェントのSkillの置き場所に写します。直下の `README.md` は配布不要です。CLIを入れていない環境でも、同梱スクリプトはPython 3.11以上の標準ライブラリだけで動きます。
-現行のSkillは、置き場所を本人や作業フォルダの指示書、利用者共通の指示書から決め、探し方や記録方法を文章で案内します。CLIの設定は自動で読みません。いつ記録するかはエージェントの指示書で決めます。
+Skillは、指示書に何も書かなくても動きます。いつActionを探し、いつ記録するか（きっかけ）は、Skillの説明（`description`）と `SKILL.md` の「いつ使うか」にあり、まとまった作業に着手するときと、本人が決めたとき・作業の段階が変わったときに使われます。置き場所は、本人の指示、作業フォルダの指示書、CLIの設定、利用者共通の指示書の順に決め、どれにもなければ本人に尋ねます。
+
+1つの作業フォルダだけで使うときは、そのフォルダの中の、エージェントがSkillを読む場所に写します（Claude Codeは `.claude/skills/`、Codexなどは `.agents/skills/`。場所は、エージェントの文書で確かめてください）。置き場所を毎回尋ねられないようにするには、CLIを入れて、そのフォルダの `./.tkn/action_note/config.yaml` に `actions_dir` を書くか、フォルダの指示書に置き場所を1行書きます。
+
+エージェントは、依頼がSkillの説明に合うと判断したときにSkillを読みます。作業のたびに必ず使わせたいときは、エージェントの指示書に「まとまった作業では、Skill `create-action-note` でActionを探して記録する」と1行書くと、確実になります。
 
 作者の環境では `tkn-agent-harness` の `tools/deploy.py` が各エージェントへ配ります。正本の修正は配り直すまで配布先に反映されません。
 
@@ -344,5 +348,9 @@ CLIのテストでは一時フォルダ内のホーム、作業フォルダ、�
 ## これから
 
 - CLIを利用できる環境向けに、Skillの手順をCLIと `~/.tkn/action_note/` の設定に合わせます。
-- 作者の環境への依存をさらに減らします。SkillのREADMEにある経緯と、作者のノートの体系に由来する `activities`・`projects`・`objectives`・`roles` の扱いが残っています。
+- 作者の環境への依存をさらに減らします。SkillのREADMEにある経緯が残っています。
 - 現在は非公開です。準備ができたら公開します。
+
+## ライセンス
+
+[MIT License](LICENSE)

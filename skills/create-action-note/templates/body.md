@@ -19,7 +19,7 @@
 
 ## 2. Goal (To-Be / End state / Desired outcome)
 
-{{今回のActionで、何がどうなればよいか。上位の願い（Vision）は、本文に書かず、Frontmatterのobjectivesで示す。未定なら空欄でよい。}}
+{{今回のActionで、何がどうなればよいか。上位の願い（Vision）は、本文に書かない（目標を指す項目がFrontmatterにあれば、そこで示す）。未定なら空欄でよい。}}
 
 - **To-Be**:
   - {{望む姿}}

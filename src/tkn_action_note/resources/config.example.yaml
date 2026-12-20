@@ -18,9 +18,9 @@ year_folders: false
 body_template:
 
 # Frontmatterの項目。extra_fields で足し、omit_fields で外す。
-# 外せるのは description tags priority started dueDate activities projects actions objectives roles。
+# 外せるのは description tags priority started dueDate actions。
 # frontmatter:
-#   omit_fields: [activities, projects, objectives, roles]
+#   omit_fields: [priority, dueDate]
 #   extra_fields:
 #     - name: customer      # 英数字と _
 #       type: string        # string か list
