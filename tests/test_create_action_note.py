@@ -249,6 +249,11 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertEqual(code, 0, result)
         front = result["content"].split("---\n")[1]
         self.assertIn("\na:\nc:\nb:\nd:\ntags:", front)
+        nested = [x for name in ("a:string:description", "child:string:a", "b:string:description",
+                                 "grand:list:child", "c:string:a") for x in ("--extra-field", name)]
+        code, result = self.run_script(META, BODY, *nested)
+        self.assertEqual(code, 0, result)
+        self.assertIn("\na:\nchild:\ngrand: []\nc:\nb:\ntags:", result["content"].split("---\n")[1])
         for word in ("yes", "No", "true", "null", "on"):
             code, result = self.run_script(META, BODY, "--extra-field", f"{word}:string")
             self.assertEqual(code, 2, word)

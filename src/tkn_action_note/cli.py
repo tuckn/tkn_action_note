@@ -60,6 +60,8 @@ def parser():
     add("where", "置き場所と年のフォルダの設定を確認")
     create = add("new", "ノートを作成。--write なしは案のみ。--report は別途保存", write=True)
     create_note.add_arguments(create)
+    create.add_argument("--standard-fields", action="store_true",
+                        help="設定の frontmatter（足す・外す項目）を使わず、既定の項目で作る")
     find = add("find", "サブフォルダも含めて検索")
     find.add_argument("--repo", help="repositories への一致か title の部分一致")
     find.add_argument("--status", action="append", help="状態（複数可）")
@@ -102,10 +104,11 @@ def new(args, settings: config.Settings) -> dict:
         args.file_name_prefix = settings.file_name_prefix
     if args.body_template is None and settings.body_template:
         args.body_template = str(settings.body_template)
-    if args.extra_field is None:
-        args.extra_field = settings.extra_fields
-    if args.omit_field is None:
-        args.omit_field = settings.omit_fields
+    if not args.standard_fields:  # with it, only the fields named in this run change the usual ones
+        if args.extra_field is None:
+            args.extra_field = settings.extra_fields
+        if args.omit_field is None:
+            args.omit_field = settings.omit_fields
     result = create_note.create(args, dry_run=args.dry_run)
     if args.dry_run and "content" in result:
         if args.report:

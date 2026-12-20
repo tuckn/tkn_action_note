@@ -190,7 +190,7 @@ class Shape:
                 raise ValueError(f"--omit-field: {name!r} is given twice")
             self.omitted.append(name)
             self.order.remove(name)
-        last: dict[str, str] = {}
+        follows: dict[str, str] = {}  # extra field -> the field it was put after
         for item in extra or []:
             name, _, rest = item.partition(":")
             kind, _, after = rest.partition(":")
@@ -206,8 +206,18 @@ class Shape:
                 raise ValueError(f"--extra-field: {name!r} cannot come after {after!r}, which is not a field here")
             if after:
                 # Fields that name the same field come in the order they are given.
-                at = self.order.index(last.get(after, after)) + 1
-                last[after] = name
+                # After that field and after everything already hung on it, directly or through
+                # another extra field: a field stays next to the one it follows, and fields that
+                # follow the same one keep the order they are given in.
+                hung = 0
+                for field in follows:
+                    while field in follows:
+                        field = follows[field]
+                        if field == after:
+                            hung += 1
+                            break
+                at = self.order.index(after) + 1 + hung
+                follows[name] = after
             else:
                 at = self.order.index("generator")
             self.order.insert(at, name)

@@ -359,6 +359,14 @@ class CliTests(unittest.TestCase):
         self.assertIn('\nowner:\ngenerator: "Example"\n', once)
         self.assertNotIn("\ntags:", once)
         self.assertIn("\npriority:\n", once)
+        # --standard-fields sets the fields of the settings aside, here for another folder.
+        standard = self.cli(*NEW, "--dir", "elsewhere", "--standard-fields")["content"].split("---")[1]
+        self.assertEqual([line.split(":")[0] for line in standard.strip().splitlines()
+                          if not line.startswith(" ")], list(KEYS))
+        only = self.cli(*NEW, "--standard-fields", "--omit-field", "tags")["content"].split("---")[1]
+        self.assertNotIn("customer", only)
+        self.assertNotIn("\ntags:", only)
+        self.assertIn("\nroles: []", only)
         # Fields from two files are checked together; a template that is not there stops the creation.
         self.local.parent.mkdir(parents=True)
         self.local.write_bytes(b'schema_version: "1.3.0"\nfrontmatter:\n  omit_fields: [description]\n')
