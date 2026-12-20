@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 from uuid import UUID
@@ -91,9 +92,11 @@ def new(args, settings: config.Settings) -> dict:
         args.dir = str(Path(args.dir).expanduser())
     else:
         folder = settings.directory()
-        if settings.year_folders and create_note.TIME_PATTERN.fullmatch(args.created):
-            folder /= args.created[:4]
+        if create_note.TIME_PATTERN.fullmatch(args.created) and create_note.is_real_time(args.created):
+            folder = settings.folder_for(datetime.fromisoformat(args.created))
         args.dir = str(folder)
+    if not args.file_name_prefix:
+        args.file_name_prefix = settings.file_name_prefix
     result = create_note.create(args, dry_run=args.dry_run)
     if args.dry_run and "content" in result:
         if args.report:

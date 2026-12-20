@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### ファイル名とフォルダの形（CLI 0.2.0）
+
+- 設定に、`file_name_prefix`（ファイル名の、題の前の部分）と `folder_pattern`（置き場所の下に作るフォルダ）を足した（本人の依頼）。日付の形（`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`・`T`）で書く。例：`file_name_prefix: "yyyyMMddTHHmmssZ_"` は `20261209T080506+0900_<題>.md`、`folder_pattern: "yyyy/MM"` は `2026/12/` になる。
+  - 既定は、前と同じ（`"yyyyMMdd "` と、置き場所の直下）。設定を変えなければ、動きは変わらない。
+  - 設定の `schema_version` は `"1.1.0"` になった。前の `"1.0.x"` の設定は、そのまま読める（直さなくてよい）。`year_folders: true` は、`folder_pattern: "yyyy"` と同じ意味で残した。`folder_pattern` があれば、そちらを使う。
+  - `new` と、Skillのスクリプト `scripts/create_note.py` に、引数 `--file-name-prefix` を足した。CLIは、省くと設定の値を使う。スクリプトは設定を読まないので、置き場所が別の形を決めているときは、この引数で渡す。
+  - 既にあるActionのファイル名とフォルダは、変わらない。探す・読む・記録するコマンドは、どの名前・どのフォルダのノートも扱う。
+  - `references/action-format.md` のファイル名の決まりを、「既定は `<yyyyMMdd> <title>.md`。置き場所が別の形を決めていれば、それに従う」に直した。
 ### ActionノートのCLI
 
 - `tkn-action-note` 0.1.0を追加した。Python 3.11以上とuvがあれば、リポジトリの直下で `uv tool install .` を実行して使える。既存のSkillはCLIを入れなくても使える。

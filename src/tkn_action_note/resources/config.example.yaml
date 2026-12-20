@@ -1,6 +1,15 @@
-schema_version: "1.0.0"
+schema_version: "1.1.0"
 
 # 例にあるパスを自分の置き場所に置き換えてください。
 # actions_dir: 'C:\path\to\actions'
 actions_dir:
+
+# ファイル名の先頭（題の前）。日付の形は yyyy MM dd HH mm ss Z（時差 +0900）と T。
+# 例: "yyyyMMddTHHmmssZ_" は 20261209T080000+0900_<題>.md になる。
+file_name_prefix: "yyyyMMdd "
+
+# 置き場所の下に作るフォルダ。例: "yyyy" は 2026/、"yyyy/MM" は 2026/12/。空欄は直下。
+folder_pattern:
+
+# 前の形。true は folder_pattern: "yyyy" と同じ。folder_pattern があれば、そちらを使う。
 year_folders: false

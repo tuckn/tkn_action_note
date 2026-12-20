@@ -2,17 +2,25 @@
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
 import yaml
 
-from .create_note import write_new
+from .create_note import (
+    DEFAULT_FILE_NAME_PREFIX,
+    UNSAFE_CHARS,
+    format_date_pattern,
+    name_prefix,
+    write_new,
+)
 from .storage import diff
 from .yaml_nodes import InvalidYaml, mapping
 
 RELATIVE = Path(".tkn/action_note/config.yaml")
-VERSION = "1.0.0"
+VERSION = "1.1.0"  # 1.1: file_name_prefix, folder_pattern
+SAMPLE_TIME = datetime(2026, 12, 9, 8, 0, 0, tzinfo=UTC)
 
 
 def user_config() -> Path:
@@ -49,7 +57,7 @@ def validate(text: str) -> tuple[str, dict]:
             if (
                 node.style in ('"', "'")
                 and tag == "str"
-                and re.fullmatch(r"1\.0\.(0|[1-9][0-9]*)", value)
+                and re.fullmatch(r"1\.[01]\.(0|[1-9][0-9]*)", value)
             ):
                 version = value
         elif name == "actions_dir":
@@ -63,17 +71,46 @@ def validate(text: str) -> tuple[str, dict]:
             if tag != "bool" or value not in ("true", "false"):
                 raise ValueError("year_folders は true または false にしてください")
             values[name] = value == "true"
+        elif name == "file_name_prefix":
+            if tag == "null":
+                values[name] = DEFAULT_FILE_NAME_PREFIX
+            elif tag == "str" and not re.search(r"[\0\r\n]", value):
+                name_prefix(value, SAMPLE_TIME)  # ValueError when it cannot start a file name
+                values[name] = value
+            else:
+                raise ValueError("file_name_prefix は日付の形の文字列にしてください（例: \"yyyyMMdd \"）")
+        elif name == "folder_pattern":
+            if tag == "null":
+                values[name] = None
+            elif tag == "str" and value.strip():
+                subfolder(value, SAMPLE_TIME)  # ValueError when it cannot name folders
+                values[name] = value
+            else:
+                raise ValueError("folder_pattern は空欄か、日付の形の文字列にしてください（例: \"yyyy/MM\"）")
         else:
             raise ValueError(f"未知の設定項目です: {name}")
     if not version:
-        raise ValueError('schema_version は引用符付きの "1.0.0"（1.0.x 対応）にしてください')
+        raise ValueError(
+            'schema_version は引用符付きの "1.1.0" にしてください（1.0.x と 1.1.x に対応）'
+        )
     return version, values
+
+
+def subfolder(pattern: str, moment: datetime) -> Path:
+    """The folders under actions_dir that folder_pattern names for moment, e.g. yyyy/MM -> 2026/12."""
+    names = [format_date_pattern(part, moment) for part in pattern.split("/")]
+    for name in names:
+        if not name or name in (".", "..") or UNSAFE_CHARS.search(name) or name != name.strip(" ."):
+            raise ValueError(f"folder_pattern {pattern!r} は、フォルダの名前にできません: {name!r}")
+    return Path(*names)
 
 
 @dataclass
 class Settings:
     actions_dir: Path | None
     year_folders: bool
+    file_name_prefix: str
+    folder_pattern: str | None
     sources: dict[str, str]
     loaded: list[dict]
 
@@ -81,11 +118,18 @@ class Settings:
         return {
             "actions_dir": str(self.actions_dir) if self.actions_dir else None,
             "year_folders": self.year_folders,
+            "folder_pattern": self.folder_pattern,
+            "file_name_prefix": self.file_name_prefix,
             "sources": self.sources,
             "schema_version": VERSION,
             "loaded": self.loaded,
             "user_config": str(user_config()),
         }
+
+    def folder_for(self, moment: datetime) -> Path:
+        """Where a note created at moment goes: folder_pattern, or the year when year_folders."""
+        pattern = self.folder_pattern or ("yyyy" if self.year_folders else None)
+        return self.directory() / subfolder(pattern, moment) if pattern else self.directory()
 
     def directory(self) -> Path:
         if self.actions_dir is None:
@@ -104,7 +148,8 @@ def resolve(config: str | None = None, directory: str | None = None) -> Settings
     if config is not None:
         paths.append(("--config", Path(config).expanduser().absolute()))
 
-    values = {"actions_dir": None, "year_folders": False}
+    values = {"actions_dir": None, "year_folders": False,
+              "file_name_prefix": DEFAULT_FILE_NAME_PREFIX, "folder_pattern": None}
     sources = dict.fromkeys(values, "default")
     loaded = []
     for source, path in paths:

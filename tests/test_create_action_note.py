@@ -219,6 +219,19 @@ class CreateActionNoteTest(unittest.TestCase):
         code, result = self.run_script({**META, "started": "2026-12-09T08:00:00-03:30", "dueDate": "2026-12-09"})
         self.assertEqual(code, 0)
 
+    def test_the_script_takes_a_file_name_prefix(self):
+        code, result = self.run_script(META, BODY, "--file-name-prefix", "yyyyMMddTHHmmssZ_", "--write")
+        self.assertEqual(code, 0)
+        self.assertEqual(Path(result["path"]).name, "20261209T080000+0900_手順書を作る_ example-repo.md")
+        self.assertTrue(Path(result["path"]).is_file())
+        code, result = self.run_script(META, BODY, "--file-name-prefix", "")
+        self.assertEqual(code, 0)
+        self.assertTrue(Path(result["path"]).name.startswith("20261209 "))
+        for bad in ("note ", "yyyy/MM ", "'open"):
+            code, result = self.run_script(META, BODY, "--file-name-prefix", bad)
+            self.assertEqual(code, 2, bad)
+            self.assertFalse(result["written"])
+
     def test_stops_on_a_tag_with_any_uppercase_letter(self):
         for tag in ("Äpfel", "ΑΒΓ", "Tag", "ℂode"):  # ℂ is uppercase and has no lowercase form
             code, result = self.run_script({**META, "tags": [tag]})

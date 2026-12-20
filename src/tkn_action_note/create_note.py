@@ -7,12 +7,13 @@
 The script decides what must not vary between notes: the key order and quoting of the
 frontmatter, type/schemaVersion/title/created/updated/noteId/reviewStatus, the empty
 keys every Action has, and the file name `<yyyyMMdd> <title>.md` taken from the
-created date. Without --body it uses the body template next to this script.
+created date (or as --file-name-prefix says). Without --body it uses the body template next to this script.
 It never overwrites a file. Without --write it only prints what it would create.
 
 Usage:
     uv run create_note.py --dir <folder> --meta <meta.json> --title "<title>"
         [--body <body.md>] [--created <YYYY-MM-DDTHH:MM:SS+09:00>]
+        [--file-name-prefix <pattern>]
         [--write] [--report <report.json>]
 
 Exit codes: 0 = done (or would be done), 2 = stopped (see "errors" in the JSON; "written" still tells
@@ -66,6 +67,8 @@ TAG_PATTERN = re.compile(r"^[^\s/]+$")
 OFFSET = re.compile(r"[+-](\d{2}):(\d{2})$")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 LEADING_DATE = re.compile(r"^\d{8}\b")
+DEFAULT_FILE_NAME_PREFIX = "yyyyMMdd "
+DATE_TOKEN = re.compile(r"'[^']*'|yyyy|MM|dd|HH|mm|ss|Z|.", re.DOTALL)
 PATH_LIKE = re.compile(r"[\\/:]")
 
 
@@ -111,9 +114,39 @@ def quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def file_name(created: datetime, title: str) -> str:
+def format_date_pattern(pattern: str, moment: datetime) -> str:
+    """Fill a date pattern such as "yyyyMMdd " or "yyyyMMddTHHmmssZ_" with the parts of moment.
+
+    yyyy MM dd HH mm ss are the parts of the date and time, Z is the offset as +0900. T and
+    every character that is not an ASCII letter stand for themselves; other text goes in
+    single quotes ('draft-'). Raises ValueError for an ASCII letter that is none of these.
+    """
+    parts = {"yyyy": "%Y", "MM": "%m", "dd": "%d", "HH": "%H", "mm": "%M", "ss": "%S", "Z": "%z"}
+    out = []
+    for token in DATE_TOKEN.findall(pattern):
+        if token in parts:
+            out.append(moment.strftime(parts[token]))
+        elif len(token) >= 2 and token.startswith("'") and token.endswith("'"):
+            out.append(token[1:-1])
+        elif token == "'" or (token.isascii() and token.isalpha() and token != "T"):
+            raise ValueError(
+                f"{token!r} in {pattern!r}: use yyyy MM dd HH mm ss Z T, or put other letters in single quotes")
+        else:
+            out.append(token)
+    return "".join(out)
+
+
+def name_prefix(pattern: str, created: datetime) -> str:
+    """The start of a file name from --file-name-prefix. Raises ValueError when it cannot be one."""
+    prefix = format_date_pattern(pattern, created)
+    if UNSAFE_CHARS.search(prefix) or prefix != prefix.lstrip():
+        raise ValueError(f"{pattern!r} gives {prefix!r}, which cannot start a file name")
+    return prefix
+
+
+def file_name(created: datetime, title: str, prefix: str = DEFAULT_FILE_NAME_PREFIX) -> str:
     safe = UNSAFE_CHARS.sub("_", title).strip().rstrip(". ")
-    return f"{created.strftime('%Y%m%d')} {safe}.md"
+    return f"{name_prefix(prefix, created)}{safe}.md"
 
 
 def render_frontmatter(fields: dict) -> str:
@@ -225,12 +258,16 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
     folder = Path(args.dir)
     path = None
     if created and title:
-        name = file_name(created, title)
-        if len(name.encode("utf-8")) > MAX_FILE_NAME_BYTES:
-            errors.append(f"file name is longer than {MAX_FILE_NAME_BYTES} bytes; shorten --title")
-        path = folder / name
-        if path.exists():
-            errors.append(f"file already exists: {path}")
+        try:
+            name = file_name(created, title, getattr(args, "file_name_prefix", None) or DEFAULT_FILE_NAME_PREFIX)
+        except ValueError as exc:
+            errors.append(f"--file-name-prefix: {exc}")
+        else:
+            if len(name.encode("utf-8")) > MAX_FILE_NAME_BYTES:
+                errors.append(f"file name is longer than {MAX_FILE_NAME_BYTES} bytes; shorten --title")
+            path = folder / name
+            if path.exists():
+                errors.append(f"file already exists: {path}")
 
     result: dict = {"written": False, "path": str(path) if path else None, "title": title}
     if errors:
@@ -262,6 +299,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--title", required=True, help="title of the note (no date); also the file name")
     parser.add_argument("--body", help="Markdown body without frontmatter; default is the body template")
     parser.add_argument("--created", help="created/updated time, e.g. 2026-12-09T08:00:00+09:00; default is now")
+    parser.add_argument("--file-name-prefix", help='what the file name starts with, before the title: a date '
+                        'pattern of yyyy MM dd HH mm ss Z (offset, +0900) and T; default is "yyyyMMdd " '
+                        '(e.g. "yyyyMMddTHHmmssZ_" gives 20261209T080000+0900_<title>.md)')
     parser.add_argument("--write", action="store_true", help="write the note; without this, only print the plan")
     parser.add_argument("--report", help="also write the result JSON here (a file that does not exist yet)")
 

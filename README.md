@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.1.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.2.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -45,16 +45,16 @@ tkn-action-note config init
 次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
 
 ```yaml
-schema_version: "1.0.0"
+schema_version: "1.1.0"
 actions_dir: ~/actions
-year_folders: true
+folder_pattern: "yyyy"
 ```
 
 ```shell
 tkn-action-note where
 ```
 
-`actions_dir` の絶対パスと `year_folders=true` を確かめます。ここではまだActionのフォルダを作りません。
+`actions_dir` の絶対パスと `folder_pattern=yyyy` を確かめます。ここではまだActionのフォルダを作りません。
 
 ### 最初のノートを作る
 
@@ -148,9 +148,25 @@ tkn-action-note where --config ./other.yaml
 
 | 項目 | 既定値と効果 |
 | --- | --- |
-| `schema_version` | ファイルごとに必須。引用符付きの `"1.0.0"`。同じ `1.0.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `schema_version` | ファイルごとに必須。引用符付きの `"1.1.0"`。前の `1.0.x` の設定もそのまま読め、足りない項目は既定値になります。`1.1.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
-| `year_folders` | `false`。`true` で `new` の作成先に作成年を足します。検索範囲には影響しません |
+| `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
+| `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
+| `year_folders` | `false`。前の形で、`true` は `folder_pattern: "yyyy"` と同じです。`folder_pattern` があれば、そちらを使います |
+
+日付の形（`file_name_prefix` と `folder_pattern`）：
+
+| 書き方 | 入るもの（作った日時が 2026-12-09 08:05:06、時差 +09:00 のとき） |
+| --- | --- |
+| `yyyy`・`MM`・`dd` | `2026`・`12`・`09` |
+| `HH`・`mm`・`ss` | `08`・`05`・`06` |
+| `Z` | `+0900`（時差） |
+| `T`、英字のほかの文字（空白、`_`、`-` など） | そのまま |
+| `'...'`（一重引用符で囲んだ文字） | 中の文字をそのまま（英字を入れるとき） |
+
+例：`"yyyyMMdd "` は `20261209 <題>.md`、`"yyyyMMddTHHmmssZ_"` は `20261209T080506+0900_<題>.md`、`"yyyy-MM-dd_"` は `2026-12-09_<題>.md` になります。
+上の表にない英字を引用符なしで書くと、設定の読み込みで止まります。日時は `created`（`--created`。既定は現在）の値で、時差もその値のものです。
+既にあるActionのファイル名とフォルダは、設定を変えても変わりません（`find`・`show`・`log`・`set` は、どの名前・どのフォルダのノートも扱います）。
 
 `config list` と `where` は解決値と決定元の `sources`、読み込んだファイルと各版の `loaded`、実効版の `schema_version`、ユーザー設定先の `user_config` を表示します。
 `where` は置き場所が未設定なら直し方を示して停止します。フォルダの存在は検索時に確認します。
@@ -163,7 +179,7 @@ tkn-action-note where --config ./other.yaml
 tkn-action-note new --dir ./actions --meta meta.json --title "説明を書く" --created 2026-12-09T08:00:00+09:00 --write --report result.json --json
 ```
 
-`--dir` を渡すと年の設定にかかわらずその直下に作ります。省くと設定を使い、年は `--created` の日付（既定は現在）から決めます。作成時に足りないフォルダを作ります。
+`--dir` を渡すと `folder_pattern`・`year_folders` にかかわらずその直下に作ります。省くと設定を使い、フォルダとファイル名の日付は `--created`（既定は現在）から決めます。作成時に足りないフォルダを作ります。
 `--body <ファイル>` でFrontmatterと先頭のタイトル見出しを含まない本文を指定できます。メタデータ、ファイル名、日時の制約は[Skillの「新しく作る」](skills/create-action-note/SKILL.md#新しく作る)と共通です。
 
 `--json` で既存スクリプトと同じ `written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を返します。作成予定の本文は `content` に入ります。明示的な `--dry-run` では差分と、レポート指定時の `reportDiff` も出ます。

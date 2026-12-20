@@ -61,7 +61,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.1.0", self.run_cli("--version").stdout)
+        self.assertIn("0.2.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -85,7 +85,7 @@ class CliTests(unittest.TestCase):
     def test_init_and_five_layers(self):
         self.assertFalse(self.cli("config", "list")["year_folders"])
         self.assertEqual(self.cli("config", "init")["path"], str(self.user))
-        self.assertTrue(self.user.read_bytes().startswith(SCHEMA.encode()))
+        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.1.0"\n'))
         self.assertEqual(self.cli("config", "init")["result"], "unchanged")
         self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
         orig = snapshot(self.root)
@@ -100,9 +100,10 @@ class CliTests(unittest.TestCase):
         where = self.cli("where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
         self.assertTrue(where["year_folders"])
-        self.assertEqual(where["schema_version"], "1.0.0")
+        self.assertEqual(where["schema_version"], "1.1.0")
         self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
-        self.assertEqual(where["sources"], {"actions_dir": "workspace", "year_folders": "user"})
+        self.assertEqual(where["sources"], {"actions_dir": "workspace", "year_folders": "user",
+                                            "file_name_prefix": "default", "folder_pattern": "default"})
         extra = self.root / "extra.yaml"
         extra.write_bytes((SCHEMA + "actions_dir: extra\nyear_folders: false\n").encode())
         where = self.cli("--config", extra, "where")
@@ -110,7 +111,8 @@ class CliTests(unittest.TestCase):
         self.assertFalse(where["year_folders"])
         result = self.cli("config", "list", "--dir", "chosen", "--config", extra)
         self.assertEqual(result["actions_dir"], str(self.cwd / "chosen"))
-        self.assertEqual(result["sources"], {"actions_dir": "--dir", "year_folders": "--config"})
+        self.assertEqual(result["sources"], {"actions_dir": "--dir", "year_folders": "--config",
+                                             "file_name_prefix": "default", "folder_pattern": "default"})
 
     def test_validation_before_merge(self):
         self.cli("where", "--dir", "ok", "--config", "absent.yaml", code=2)
@@ -125,6 +127,14 @@ class CliTests(unittest.TestCase):
             "year_folders: 'false'",
             "actions_dir: ''",
             "year_folders: true\nyear_folders: false",
+            "file_name_prefix: 'date '",
+            "file_name_prefix: 'yyyy/MM '",
+            "file_name_prefix: ' yyyyMMdd '",
+            "file_name_prefix: 3",
+            "folder_pattern: '../yyyy'",
+            "folder_pattern: 'yyyy//MM'",
+            "folder_pattern: 'year'",
+            "folder_pattern: ''",
         ):
             self.user.write_bytes((SCHEMA + bad).encode())
             self.assertIn(str(self.user), self.cli("find", "--dir", ".", code=2)["errors"][0])
@@ -133,7 +143,7 @@ class CliTests(unittest.TestCase):
             "1.0.0",
             '"1.0"',
             '"0.9.0"',
-            '"1.1.0"',
+            '"1.2.0"',
             '"2.0.0"',
             '"1.0.01"',
             '"1.0.0-rc"',
@@ -142,6 +152,37 @@ class CliTests(unittest.TestCase):
                 validate("schema_version: " + bad if bad else "actions_dir: missing")
         self.user.write_bytes(b"actions_dir: missing\n")
         self.cli("config", "list", code=2)
+
+    def test_file_name_prefix_and_folder_pattern(self):
+        created = ("--created", "2026-12-09T08:05:06+09:00")
+        self.user.parent.mkdir(parents=True)
+        # A settings file of the earlier schema keeps working, with the defaults for the new items.
+        self.user.write_bytes((SCHEMA + "actions_dir: notes\nyear_folders: true\n").encode())
+        where = self.cli("where")
+        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", None))
+        self.assertEqual(Path(self.cli(*NEW, *created)["path"]).parts[-3:-1], ("notes", "2026"))
+        self.user.write_bytes(
+            b'schema_version: "1.1.0"\nactions_dir: notes\nyear_folders: true\n'
+            b"folder_pattern: yyyy/MM\nfile_name_prefix: \"yyyyMMddTHHmmssZ_\"\n")
+        result = self.cli(*NEW, *created, "--write")
+        path = Path(result["path"])
+        self.assertEqual(path.parts[-4:-1], ("notes", "2026", "12"))  # folder_pattern wins over year_folders
+        self.assertTrue(path.name.startswith("20261209T080506+0900_"), path.name)
+        self.assertTrue(path.is_file())
+        self.assertEqual(self.cli("find")["count"], 1)
+        # An option of the run wins over the settings; quoted text is literal; --dir takes no pattern.
+        other = self.cli(*NEW, *created, "--file-name-prefix", "'d'yyyy-MM-dd ")
+        self.assertTrue(Path(other["path"]).name.startswith("d2026-12-09 "))
+        direct = self.cli(*NEW, *created, "--dir", "direct")
+        self.assertEqual(Path(direct["path"]).parent.name, "direct")
+        self.assertTrue(Path(direct["path"]).name.startswith("20261209T080506+0900_"))
+        self.assertIn("--file-name-prefix", self.cli(*NEW, "--file-name-prefix", "Date ", code=2)["errors"][0])
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes(b'schema_version: "1.1.0"\nfolder_pattern:\nfile_name_prefix:\n')
+        where = self.cli("where")
+        self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", None))
+        self.assertEqual(where["sources"]["folder_pattern"], "workspace")
+        self.assertEqual(Path(self.cli(*NEW, *created)["path"]).parts[-3:-1], ("notes", "2026"))
 
     def test_end_to_end(self):
         self.cli("config", "init")
