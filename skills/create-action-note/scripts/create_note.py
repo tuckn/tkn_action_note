@@ -80,6 +80,19 @@ def same_file(a: Path, b: Path) -> bool:
     return key(a) == key(b)
 
 
+def write_new(path: Path, text: str) -> None:
+    """Create path with text (UTF-8, LF). Never overwrites, and leaves no partial file behind."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8", newline="\n") as handle:
+        try:
+            handle.write(text)
+            handle.flush()
+        except BaseException:
+            handle.close()
+            path.unlink(missing_ok=True)
+            raise
+
+
 def quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
@@ -145,7 +158,7 @@ def check_meta(meta: object, errors: list[str]) -> dict:
     if len(tags) > MAX_TAGS:
         errors.append(f"tags may have at most {MAX_TAGS} items")
     for tag in tags:
-        if not TAG_PATTERN.match(tag) or tag != tag.lower():
+        if not TAG_PATTERN.match(tag) or tag != tag.lower() or any(c.isupper() for c in tag):
             errors.append(f"tag {tag!r} must be lowercase, without spaces or '/'")
     for key in ("started", "dueDate"):
         if key in fields and not (DATE_OR_TIME.match(fields[key]) and is_real_time(fields[key])):
@@ -252,19 +265,15 @@ def main(argv: list[str] | None = None) -> int:
     if content is not None and args.write:
         path = Path(result["path"])
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(content)
+            write_new(path, content)
             result["written"] = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:  # ValueError: text that is not valid Unicode (a lone surrogate)
             result.setdefault("errors", []).append(f"cannot write the note: {exc}")
     if report:
         # The note may already be written: say so in the printed result even when the report cannot be.
         try:
-            report.parent.mkdir(parents=True, exist_ok=True)
-            with report.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-        except OSError as exc:
+            write_new(report, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        except (OSError, ValueError) as exc:
             result.setdefault("errors", []).append(f"cannot write --report: {exc}")
     printed = dict(result)
     if content is not None and not args.write:

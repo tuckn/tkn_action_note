@@ -203,7 +203,7 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_stops_on_a_tag_with_any_uppercase_letter(self):
-        for tag in ("Äpfel", "ΑΒΓ", "Tag"):
+        for tag in ("Äpfel", "ΑΒΓ", "Tag", "ℂode"):  # ℂ is uppercase and has no lowercase form
             code, result = self.run_script({**META, "tags": [tag]})
             self.assertEqual(code, 2, tag)
             self.assertIn("must be lowercase", " ".join(result["errors"]))
@@ -236,36 +236,69 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertTrue(result["written"])
         self.assertTrue(Path(result["path"]).is_file())
 
-    def test_the_review_baseline_commands_find_a_quoted_value_and_follow_a_rename(self):
+    def test_a_note_that_cannot_be_written_is_reported_and_leaves_no_partial_file(self):
+        # A lone surrogate comes out of json.loads("\ud800") and cannot be written as UTF-8.
+        (self.root / "meta.json").write_text('{"generator": "Codex", "description": "x\\ud800"}', encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(SCRIPT), "--dir", str(self.out), "--title", "題", "--meta",
+                               str(self.root / "meta.json"), "--write"], capture_output=True, encoding="utf-8")
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertIn("cannot write the note", " ".join(result["errors"]))
+        self.assertFalse(result["written"])
+        self.assertFalse(Path(result["path"]).exists())
+
+    def test_the_review_baseline_commands_find_a_quoted_value_and_a_note_renamed_since(self):
         records = (SKILL / "references" / "records.md").read_text(encoding="utf-8")
-        self.assertIn('git log -1 --follow --format=%h --name-only -G"^reviewStatus: .?accepted" -- "<path>"', records)
-        self.assertIn('git diff -M <基準> -- "<基準の時点のパス>" "<今のパス>"', records)
+        self.assertIn('git -c core.quotepath=false log -1 --follow --format=%h --name-status '
+                      '-G"^reviewStatus: .?accepted" -- "<path>"', records)
+        self.assertIn('git diff "<基準>:<基準の時点のパス>" -- "<今のパス>"', records)
 
         def git(*args):
             proc = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c",
-                                   "core.autocrlf=false", "-c", "core.quotepath=false", *args], cwd=self.root,
-                                  capture_output=True, encoding="utf-8")
+                                   "core.autocrlf=false", *args], cwd=self.root, capture_output=True, encoding="utf-8")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             return proc.stdout
 
-        old, new = self.root / "a note.md", self.root / "b renamed.md"
-        lines = "".join(f"line {n}\n" for n in range(1, 11))
+        def find(path):
+            out = git("-c", "core.quotepath=false", "log", "-1", "--follow", "--format=%h", "--name-status",
+                      "-G^reviewStatus: .?accepted", "--", path)
+            commit, line = [part for part in out.splitlines() if part]
+            return commit, line.split("\t")
+
+        def note(status, *extra):
+            return ("---\nreviewStatus: " + status + "\n---\n" + "".join(f"line {n}\n" for n in range(1, 11))
+                    + "".join(extra)).encode("utf-8")
+
+        old, new, last = "20261209 古い名前.md", "20261209 新しい名前.md", "20261209 最後の名前.md"
         git("init", "-q", "-b", "main")
-        for status, message in (('"unreviewed"', "created"), ('"accepted"', "accepted"), ('"unreviewed"', "edited")):
-            old.write_bytes(f"---\nreviewStatus: {status}\n---\n{lines}{message}\n".encode("utf-8"))
-            git("add", "-A")
-            git("commit", "-q", "-m", message)
-        git("mv", old.name, new.name)
-        git("commit", "-q", "-m", "renamed")
-        found = git("log", "-1", "--follow", "--format=%h", "--name-only", "-G^reviewStatus: .?accepted", "--",
-                    new.name).split()
-        self.assertEqual(found[0], git("log", "-1", "--format=%h", "HEAD~1").strip())  # the commit that left accepted
-        self.assertEqual(" ".join(found[1:]), old.name)
-        diff = git("diff", "-M", found[0] + "^", "--", old.name, new.name)
+        (self.root / old).write_bytes(note('"accepted"'))
+        git("add", "-A")
+        git("commit", "-q", "-m", "accepted")
+        # The same commit renames the note and leaves accepted: the baseline is its parent, at the old path.
+        git("mv", old, new)
+        (self.root / new).write_bytes(note('"unreviewed"', "edited\n"))
+        git("commit", "-q", "-a", "-m", "renamed and edited")
+        commit, fields = find(new)
+        self.assertEqual(commit, git("log", "-1", "--format=%h").strip())
+        self.assertEqual((fields[0][0], fields[1:]), ("R", [old, new]))
+        # Renamed again, then rewritten so much that rename detection in a diff would not pair the two files.
+        git("mv", new, last)
+        git("commit", "-q", "-m", "renamed again")
+        (self.root / last).write_bytes(note('"unreviewed"', "edited\n", *(f"new {n}\n" for n in range(200))))
+        git("commit", "-q", "-a", "-m", "rewritten")
+        self.assertEqual(find(last)[0], commit)
+        self.assertIn("-line 1", git("diff", "-M", f"{commit}^", "--", old, last))  # -M shows a delete and an add
+        diff = git("diff", f"{commit}^:{old}", "--", last)
         self.assertIn('-reviewStatus: "accepted"', diff)
         self.assertIn("+edited", diff)
         self.assertNotIn("-line 1", diff)
-
+        # The commit that set accepted is itself the baseline, at its own path.
+        (self.root / last).write_bytes(note('"accepted"', "edited\n"))
+        git("commit", "-q", "-a", "-m", "accepted again")
+        commit, fields = find(last)
+        self.assertEqual(commit, git("log", "-1", "--format=%h").strip())
+        self.assertEqual(fields, ["M", last])
+        self.assertEqual(git("diff", f"{commit}:{last}", "--", last), "")
 
 if __name__ == "__main__":
     unittest.main()
