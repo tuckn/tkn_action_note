@@ -251,11 +251,11 @@ class CliTests(unittest.TestCase):
                                   everywhere["notes"][0]["noteId"], "--dir", old)["path"], str(named))
         # A place whose folder is not there yet is reported, and the others are still searched.
         overlap.write_bytes(
-            b'schema_version: "1.2.0"\nplaces:\n  later:\n    actions_dir: not-yet\n')
+            b'schema_version: "1.2.0"\nplaces:\n  later:\n    actions_dir: not-yet\n  unset: {}\n')
         partly = self.cli("--config", overlap, "find", "--all-places")
         self.assertEqual(partly["count"], 2)
         self.assertEqual([(row["place"], row["root"]) for row in partly["unsearched"]],
-                         [("later", str(self.cwd / "not-yet"))])
+                         [("unset", None), ("later", str(self.cwd / "not-yet"))])
 
         # A workspace file changes one item of a place and the default; the rest stays.
         self.local.parent.mkdir(parents=True)
