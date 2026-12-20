@@ -210,12 +210,11 @@ class Shape:
                 # another extra field: a field stays next to the one it follows, and fields that
                 # follow the same one keep the order they are given in.
                 hung = 0
-                for field in follows:
-                    while field in follows:
-                        field = follows[field]
-                        if field == after:
-                            hung += 1
-                            break
+                for field in list(follows):
+                    parent = follows.get(field)
+                    while parent is not None and parent != after:
+                        parent = follows.get(parent)
+                    hung += parent == after
                 at = self.order.index(after) + 1 + hung
                 follows[name] = after
             else:
