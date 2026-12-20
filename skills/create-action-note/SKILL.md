@@ -73,7 +73,8 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 
 1. 置き場所に既にあるActionがあれば、1件読み、リンクの書き方と `description` の書き方を合わせる。まだ1件もなければ（作ったばかりの作業フォルダなど）、この手順を飛ばし、references/action-format.md のとおりに書く。
 2. 下書きを、この実行だけの一時フォルダ（アプリが指定するscratchのフォルダ、なければOS標準一時領域）に書く。
-   - `meta.json`：Frontmatterのうち、スクリプトが入れない項目。`generator` は必須。値のある項目だけを書く（`description`・`tags`・`priority`・`status`・`nextBy`・`nextStep`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles`・`repositories`）。
+   - 置き場所が、Frontmatterの項目を足している・外していることがある。CLIがあれば、`where --json` の `frontmatter.fields`（その置き場所の項目の並び）で確かめる。CLIがなければ、置き場所の指示書と、既にあるActionの項目で確かめ、スクリプトの `--extra-field`・`--omit-field` で同じ形にする。
+   - `meta.json`：Frontmatterのうち、スクリプトが入れない項目。`generator` は必須。値のある項目だけを書く（`description`・`tags`・`priority`・`status`・`nextBy`・`nextStep`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles`・`repositories`、置き場所が足した項目）。置き場所が外した項目は書かない。
    - `body.md`：本文（Frontmatterと `# タイトル` なし）。[templates/body.md](templates/body.md)（任意の見出し・ラベル・案内文までそろえたフルセット）を写して書き始め、要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
 3. スクリプトをdry-runで流し、作るパス・`errors` を確かめる。
 
@@ -95,6 +96,9 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 | `--title` | なし（必須） | Actionの題（日付なし）。ファイル名は `<作った日> <題>.md` になる（`--file-name-prefix` で変えられる） |
 | `--body` | 本文のひな形（`templates/body.md`） | 本文のMarkdown |
 | `--created` | 今の時刻 | `created`・`updated` の日時（`2026-12-09T08:00:00+09:00` の形） |
+| `--body-template` | 同梱のひな形 | 置き場所が決める、本文のひな形のファイル。`--body` がないときに使う。CLIは、省くと設定の `body_template` を使う（版0.4.0から） |
+| `--extra-field`（複数可） | なし | 置き場所が足す項目。`NAME:TYPE[:AFTER]` の形で、`TYPE` は `list` か `string`、`AFTER` は直前に置く項目（省くと `generator` の前）。足した項目は `meta.json` に書ける。CLIは、省くと設定の `frontmatter.extra_fields` を使う（版0.4.0から） |
+| `--omit-field`（複数可） | なし | 置き場所が使わない項目（`description`・`tags`・`priority`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles` のどれか）。外した項目は、ノートに書かれず、`meta.json` にも書けない。CLIは、省くと設定の `frontmatter.omit_fields` を使う（版0.4.0から） |
 | `--file-name-prefix` | `"yyyyMMdd "` | ファイル名の、題の前の部分。置き場所のフォルダが、別の形のファイル名を決めているときに渡す。日付の形は、`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`（時差。`+0900`）と `T`。例：`"yyyyMMddTHHmmssZ_"` は `20261209T080000+0900_<題>.md`。CLIは、省くと設定の `file_name_prefix` を使う。置き場所の指示書が、設定と違う形を決めているときは、CLIにも渡す |
 | `--write` | なし（dry-run） | ノートを書く |
 | `--report` | なし | 結果のJSONを書くファイル（まだないもの） |
@@ -102,6 +106,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 - Frontmatterの文字列は、`type` と `noteId` のほかは、二重引用符で囲んで書く。YAMLの値として読み違えられず（`:`・`#`・日付に見える文字列など）、Frontmatterを整形する道具に掛けても変わりにくい形である。
 - 結果のJSON（標準出力）は、`written`・`path`・`title`・`created`・`noteId`・`folderExists`・`bodyFromTemplate` を持つ。dry-runでは、作るノートの全文 `content` も出る。止めたときは `errors` に理由があり、終了コードは2。`--report` のファイルだけを書けなかったときも `errors` と終了コード2になるが、ノートは作ってあり、`written` は `true` である（`written` で確かめる）。
 - 止める条件：
+  - `--extra-field`・`--omit-field` が、決まった形でない（外せない項目を外す、既にある項目と同じ名前を足す、など）。メタデータに、置き場所が外した項目がある。
   - メタデータに、スクリプトが入れる項目（`type`・`schemaVersion`・`title`・`created`・`updated`・`noteId`・`completed`）か、知らない項目がある。
   - `generator` がない。
   - `status`・`priority`・`nextBy`・`reviewStatus` が、決まった値でない。`status` が終了の値（`Completed`・`Done`・`Closed`）である。

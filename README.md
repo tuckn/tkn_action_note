@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.3.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.4.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -45,7 +45,7 @@ tkn-action-note config init
 次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
 
 ```yaml
-schema_version: "1.2.0"
+schema_version: "1.3.0"
 actions_dir: ~/actions
 folder_pattern: "yyyy"
 ```
@@ -148,13 +148,15 @@ tkn-action-note where --config ./other.yaml
 
 | 項目 | 既定値と効果 |
 | --- | --- |
-| `schema_version` | ファイルごとに必須。引用符付きの `"1.2.0"`。前の `1.0.x`・`1.1.x` の設定もそのまま読め、足りない項目は既定値になります。`1.2.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `schema_version` | ファイルごとに必須。引用符付きの `"1.3.0"`。前の `1.0.x`〜`1.2.x` の設定もそのまま読め、足りない項目は既定値になります。`1.3.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
 | `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
 | `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
 | `year_folders` | `false`。前の形で、`true` は `folder_pattern: "yyyy"` と同じです。`folder_pattern` があれば、そちらを使います |
 
-| `places` | 未設定。名前を付けた置き場所の一覧です。名前は英数字・`_`・`-`。それぞれに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders` を書けます。書かなかった項目は、最上位の値を使います |
+| `body_template` | 未設定（同梱のひな形）。`new` が `--body` のないときに使う、本文のひな形のファイルです。`~` はホーム、相対パスは実行したフォルダが基準です。ファイルがなければ、作るときに止まります |
+| `frontmatter` | 未設定。`extra_fields`（足す項目）と `omit_fields`（外す項目）を書きます。下の「Frontmatterの項目を足す・外す」を見てください |
+| `places` | 未設定。名前を付けた置き場所の一覧です。名前は英数字・`_`・`-`。それぞれに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders`・`body_template`・`frontmatter` を書けます。書かなかった項目は、最上位の値を使います |
 | `default_place` | 未設定。`--place` を省いたときに使う置き場所の名前です。未設定なら、最上位の値をそのまま使います |
 
 置き場所を複数持つ（`places`）：
@@ -178,6 +180,35 @@ places:
 - 設定ファイルを重ねるとき、`places` は名前ごとに、1つの置き場所の中は項目ごとに重なります。違う名前は別の置き場所として残ります。作業フォルダの `./.tkn/action_note/config.yaml` に、`schema_version: "1.2.0"` と `default_place: project-x` の2行を書けば、そのフォルダでは `project-x` が既定になります。
 - `--dir` は、選んだ置き場所の `actions_dir` だけを、その回だけ置き換えます（ファイル名の形は、選んだ置き場所のものを使います）。
 - `show`・`log`・`set` を `--note-id` だけで呼ぶと、選んだ置き場所の中を探します。別の置き場所のノートは、`--place` を付けるか、パスで指定します。
+
+Frontmatterの項目を足す・外す（`frontmatter`）：
+
+```yaml
+schema_version: "1.3.0"
+actions_dir: ~/actions
+body_template: ~/.tkn/action_note/body.md
+frontmatter:
+  omit_fields: [activities, projects, objectives, roles]
+  extra_fields:
+    - name: customer        # 英数字と _
+      type: string          # string（1行の文字列）か list（文字列の一覧）
+      after: description    # どの項目の後に置くか。省くと generator の前
+    - name: reviewers
+      type: list
+```
+
+| 層 | 項目 | 設定でできること |
+| --- | --- | --- |
+| 核 | `type`・`schemaVersion`・`title`・`status`・`nextBy`・`nextStep`・`completed`・`repositories`・`generator`・`reviewStatus`・`created`・`updated`・`noteId` | なし。コマンドが読み書きするので、外せません |
+| 標準 | `description`・`tags`・`priority`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles` | `omit_fields` で外せます |
+| 独自 | `extra_fields` に書いた項目 | 足して、置く場所を決められます |
+
+- 足した項目は、`new` の `--meta` のJSONに書けます。外した項目を書くと、作らずに止まります。値のない項目は、今までどおりキーだけ（一覧は `[]`）を書きます。
+- 項目の並びは、`config list`・`where` の `frontmatter.fields` で確かめられます。
+- `extra_fields` と `omit_fields` は、それぞれ一覧ごと置き換わります（上位の設定で書くと、下位の一覧は使われません）。置き場所（`places`）の中にも書け、書かなかったほうは最上位の値を使います。空欄にすると、その置き場所では「足さない」「外さない」になります。
+- その回だけ変えるときは、`new --extra-field NAME:TYPE[:AFTER]`・`--omit-field NAME`・`--body-template <ファイル>` を使います（設定の一覧を置き換えます）。
+- 既にあるActionは、設定を変えても変わりません。`find`・`show`・`log`・`set` は、どの項目を持つノートも扱い、知らない項目はそのまま残します。
+- 既定（何も書かないとき）の項目は、前と同じです。`activities`・`projects`・`objectives`・`roles` は、作者のノートの体系に由来する項目で、今は既定に入っています。使わない場合は、上の例のように外してください。
 
 日付の形（`file_name_prefix` と `folder_pattern`）：
 

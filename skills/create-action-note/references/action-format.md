@@ -45,6 +45,7 @@ noteId: <UUID>
 ---
 ```
 
+- 置き場所は、項目を足す・外すことがある。外せないのは、`type`・`schemaVersion`・`title`・`status`・`nextBy`・`nextStep`・`completed`・`repositories`・`generator`・`reviewStatus`・`created`・`updated`・`noteId`（どのAIも、この項目で現在地を読み書きする）。ほかの項目は、置き場所が使わなければ書かず、置き場所が足した項目は、置き場所が決めた位置に書く。決め方は、置き場所の指示書か、CLIの設定（`frontmatter`）である。同じ置き場所の中では、新しく作るActionの項目をそろえる。既にあるActionの項目は、置き場所の決まりが変わっても、足したり消したりしない。
 - `status`：
   - `NotStarted`：今始められるが、まだ始めていない。
   - `Waiting`：日時、他者の作業、書類、通知などの開始条件が満たされるのを待っていて、今は直接実行できない。待っている条件は、要るときに `description` か本文に書く。条件の種類ごとにFrontmatterの項目を足すことは求めない。

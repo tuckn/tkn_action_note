@@ -11,6 +11,8 @@ from tkn_action_note.config import RELATIVE, validate
 
 SCHEMA = 'schema_version: "1.0.0"\n'
 WHEN = "2025-12-31T23:59:59-05:00"
+UNSET = dict.fromkeys(("actions_dir", "year_folders", "file_name_prefix", "folder_pattern", "body_template",
+                       "extra_fields", "omit_fields", "default_place", "place"), "default")
 NEW = ("new", "--meta", "meta.json", "--title", "日本語の題", "--created", WHEN)
 REASON = ("--actor", "Example", "--basis", "試験 123")
 LOG = ("--kind", "CHECKED", "--text", "確認した。", *REASON)
@@ -61,7 +63,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.3.0", self.run_cli("--version").stdout)
+        self.assertIn("0.4.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -85,7 +87,7 @@ class CliTests(unittest.TestCase):
     def test_init_and_five_layers(self):
         self.assertFalse(self.cli("config", "list")["year_folders"])
         self.assertEqual(self.cli("config", "init")["path"], str(self.user))
-        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.2.0"\n'))
+        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.3.0"\n'))
         self.assertEqual(self.cli("config", "init")["result"], "unchanged")
         self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
         orig = snapshot(self.root)
@@ -100,11 +102,9 @@ class CliTests(unittest.TestCase):
         where = self.cli("where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
         self.assertTrue(where["year_folders"])
-        self.assertEqual(where["schema_version"], "1.2.0")
+        self.assertEqual(where["schema_version"], "1.3.0")
         self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
-        self.assertEqual(where["sources"], {"actions_dir": "workspace", "year_folders": "user",
-                                            "file_name_prefix": "default", "folder_pattern": "default",
-                                            "default_place": "default", "place": "default"})
+        self.assertEqual(where["sources"], {**UNSET, "actions_dir": "workspace", "year_folders": "user"})
         extra = self.root / "extra.yaml"
         extra.write_bytes((SCHEMA + "actions_dir: extra\nyear_folders: false\n").encode())
         where = self.cli("--config", extra, "where")
@@ -112,9 +112,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse(where["year_folders"])
         result = self.cli("config", "list", "--dir", "chosen", "--config", extra)
         self.assertEqual(result["actions_dir"], str(self.cwd / "chosen"))
-        self.assertEqual(result["sources"], {"actions_dir": "--dir", "year_folders": "--config",
-                                             "file_name_prefix": "default", "folder_pattern": "default",
-                                             "default_place": "default", "place": "default"})
+        self.assertEqual(result["sources"], {**UNSET, "actions_dir": "--dir", "year_folders": "--config"})
 
     def test_validation_before_merge(self):
         self.cli("where", "--dir", "ok", "--config", "absent.yaml", code=2)
@@ -147,6 +145,21 @@ class CliTests(unittest.TestCase):
             "places:\n  a:\n    folder_pattern: year",
             "places:\n  a: {}\n  a: {}",
             "default_place: [a]",
+            "frontmatter: [a]",
+            "frontmatter:\n  other: 1",
+            "frontmatter:\n  omit_fields: [status]",
+            "frontmatter:\n  omit_fields: [nothing]",
+            "frontmatter:\n  omit_fields: tags",
+            "frontmatter:\n  extra_fields:\n    - name: tags\n      type: list",
+            "frontmatter:\n  extra_fields:\n    - name: a b\n      type: list",
+            "frontmatter:\n  extra_fields:\n    - name: owner\n      type: number",
+            "frontmatter:\n  extra_fields:\n    - name: owner",
+            "frontmatter:\n  extra_fields:\n    - name: owner\n      type: string\n      after: nowhere",
+            "frontmatter:\n  extra_fields:\n    - name: owner\n      type: string\n      color: red",
+            "frontmatter:\n  extra_fields:\n    - name: owner\n      type: string\n    - name: owner\n      type: list",
+            "body_template: ''",
+            "body_template: [a]",
+            "places:\n  a:\n    frontmatter:\n      omit_fields: [noteId]",
             "default_place: missing",
             "folder_pattern: \"'LPT\u00b2'\"",
         ):
@@ -157,7 +170,7 @@ class CliTests(unittest.TestCase):
             "1.0.0",
             '"1.0"',
             '"0.9.0"',
-            '"1.3.0"',
+            '"1.4.0"',
             '"2.0.0"',
             '"1.0.01"',
             '"1.0.0-rc"',
@@ -213,7 +226,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(where["sources"]["place"], "user")
         self.assertEqual(where["places"]["project-x"], {
             "actions_dir": str(self.cwd / "px"), "year_folders": False,
-            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None})
+            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None,
+            "body_template": None, "extra_fields": [], "omit_fields": []})
         # The default place takes what it does not give from the top level.
         first = Path(self.cli(*NEW, *created, "--write")["path"])
         self.assertEqual(first.parts[-3:-1], ("notes", "2026"))
@@ -285,6 +299,64 @@ class CliTests(unittest.TestCase):
         # A place without a folder says which place it is.
         self.local.write_bytes(b'schema_version: "1.2.0"\nplaces:\n  empty: {}\n')
         self.assertIn("place 'empty'", self.cli("find", "--place", "empty", code=2)["errors"][0])
+
+    def test_frontmatter_fields_and_body_template(self):
+        created = ("--created", "2026-12-09T08:05:06+09:00")
+        self.user.parent.mkdir(parents=True)
+        (self.cwd / "body.md").write_text("## 自分のひな形\n", encoding="utf-8")
+        self.user.write_bytes(
+            b'schema_version: "1.3.0"\nactions_dir: notes\nbody_template: body.md\nfrontmatter:\n'
+            b"  omit_fields: [activities, projects, objectives, roles]\n  extra_fields:\n"
+            b"    - name: customer\n      type: string\n      after: description\n"
+            b"    - name: reviewers\n      type: list\n"
+            b"    - name: ticket\n      type: string\n      after: description\n"
+            b"places:\n  plain:\n    actions_dir: plain\n    body_template:\n    frontmatter:\n"
+            b"      extra_fields:\n      omit_fields: [priority]\n")
+        where = self.cli("where")
+        self.assertEqual(where["frontmatter"]["extra_fields"],
+                         ["customer:string:description", "reviewers:list", "ticket:string:description"])
+        self.assertEqual(where["frontmatter"]["fields"], [
+            "type", "schemaVersion", "title", "description", "customer", "ticket", "tags", "priority", "status",
+            "nextBy", "nextStep", "started", "dueDate", "completed", "actions", "repositories", "reviewers",
+            "generator", "reviewStatus", "created", "updated", "noteId"])
+        self.assertEqual(where["body_template"], str(self.cwd / "body.md"))
+        (self.cwd / "meta3.json").write_text(json.dumps(
+            {"generator": "x", "customer": "例の会社", "reviewers": ["a", "b"]}, ensure_ascii=False), encoding="utf-8")
+        own = ("new", "--meta", "meta3.json", "--title", "独自の項目", *created)
+        result = self.cli(*own, "--write")
+        text = Path(result["path"]).read_text(encoding="utf-8")
+        self.assertTrue(result["bodyFromTemplate"])
+        self.assertTrue(text.endswith("---\n\n## 自分のひな形\n"))
+        self.assertIn('\ndescription:\ncustomer: "例の会社"\nticket:\ntags: []\n', text)
+        self.assertIn('\nrepositories: []\nreviewers:\n  - "a"\n  - "b"\ngenerator: "x"\n', text)
+        self.assertNotIn("activities", text)
+        # The note is read and changed like any other.
+        self.assertEqual(self.cli("find")["count"], 1)
+        self.cli("log", result["path"], *LOG)
+        self.assertIn('customer: "例の会社"', Path(result["path"]).read_text(encoding="utf-8"))
+        # A field that is left out, or is not a field of the place, stops the creation.
+        for key, value in (("roles", ["a"]), ("unknown", "x"), ("reviewers", "one"), ("customer", ["x"])):
+            (self.cwd / "bad.json").write_text(json.dumps({"generator": "x", key: value}), encoding="utf-8")
+            self.assertIn(key, self.cli("new", "--meta", "bad.json", "--title", "題", code=2)["errors"][0])
+        # A place sets its own fields and template: here the bundled template and the usual fields.
+        plain = self.cli(*own, "--place", "plain", code=2)["errors"][0]
+        self.assertIn("customer", plain)
+        usual = self.cli(*NEW, "--place", "plain")["content"]
+        self.assertIn("\nactivities: []\n", usual)
+        self.assertNotIn("priority", usual.split("---")[1])
+        self.assertIn("## 1. Context", usual)
+        # Options of the run replace the settings.
+        once = self.cli(*NEW, "--omit-field", "tags", "--extra-field", "owner:string", "--body-template",
+                        self.cwd / "body.md", "--place", "plain")["content"]
+        self.assertIn('\nowner:\ngenerator: "Example"\n', once)
+        self.assertNotIn("\ntags:", once)
+        self.assertIn("\npriority:\n", once)
+        # Fields from two files are checked together; a template that is not there stops the creation.
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes(b'schema_version: "1.3.0"\nfrontmatter:\n  omit_fields: [description]\n')
+        self.assertIn("customer", self.cli("where", code=2)["errors"][0])
+        self.local.write_bytes(b'schema_version: "1.3.0"\nbody_template: missing.md\n')
+        self.assertIn("missing.md", self.cli(*own, code=2)["errors"][0])
 
     def test_end_to_end(self):
         self.cli("config", "init")

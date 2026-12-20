@@ -13,7 +13,8 @@ It never overwrites a file. Without --write it only prints what it would create.
 Usage:
     uv run create_note.py --dir <folder> --meta <meta.json> --title "<title>"
         [--body <body.md>] [--created <YYYY-MM-DDTHH:MM:SS+09:00>]
-        [--file-name-prefix <pattern>]
+        [--file-name-prefix <pattern>] [--body-template <body.md>]
+        [--extra-field NAME:TYPE[:AFTER]]... [--omit-field NAME]...
         [--write] [--report <report.json>]
 
 Exit codes: 0 = done (or would be done), 2 = stopped (see "errors" in the JSON; "written" still tells
@@ -58,6 +59,12 @@ KEY_ORDER = (
     "activities", "projects", "actions", "objectives", "roles", "repositories",
     "generator", "reviewStatus", "created", "updated", "noteId",
 )
+# The script and the commands that read a note rely on these: a place cannot leave them out.
+CORE_KEYS = (
+    "type", "schemaVersion", "title", "status", "nextBy", "nextStep", "completed", "repositories",
+    "generator", "reviewStatus", "created", "updated", "noteId",
+)
+FIELD_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 # Written without quotes. Every other string is quoted, so that YAML reads it as a string
 # whatever it holds, and a formatter of frontmatter has nothing to change.
 BARE_KEYS = ("type", "noteId")
@@ -163,9 +170,53 @@ def file_name(created: datetime, title: str, prefix: str = DEFAULT_FILE_NAME_PRE
     return name
 
 
-def render_frontmatter(fields: dict) -> str:
+class Shape:
+    """The fields of the notes of one place: the usual ones, less --omit-field, plus --extra-field."""
+
+    def __init__(self, extra: list[str] | None = None, omit: list[str] | None = None):
+        self.order = list(KEY_ORDER)
+        self.list_keys = list(LIST_KEYS)
+        self.string_keys = dict(STRING_KEYS)
+        self.omitted: list[str] = []
+        for name in omit or []:
+            if name in CORE_KEYS:
+                raise ValueError(f"--omit-field: {name!r} cannot be left out ({', '.join(CORE_KEYS)} stay)")
+            if name not in KEY_ORDER:
+                raise ValueError(f"--omit-field: {name!r} is not a field (the others: "
+                                 f"{', '.join(k for k in KEY_ORDER if k not in CORE_KEYS)})")
+            if name in self.omitted:
+                raise ValueError(f"--omit-field: {name!r} is given twice")
+            self.omitted.append(name)
+            self.order.remove(name)
+        placed: dict[str, int] = {}
+        for item in extra or []:
+            name, _, rest = item.partition(":")
+            kind, _, after = rest.partition(":")
+            if not FIELD_NAME.fullmatch(name):
+                raise ValueError(f"--extra-field: {name!r} must be ASCII letters, digits and _ (NAME:TYPE[:AFTER])")
+            if name in KEY_ORDER or name in self.order:
+                raise ValueError(f"--extra-field: {name!r} is already a field")
+            if kind not in ("list", "string"):
+                raise ValueError(f"--extra-field: the type of {name!r} must be list or string, not {kind!r}")
+            if after and after not in self.order:
+                raise ValueError(f"--extra-field: {name!r} cannot come after {after!r}, which is not a field here")
+            if after:
+                # Fields that name the same field come in the order they are given.
+                at = self.order.index(after) + 1 + placed.get(after, 0)
+                placed[after] = placed.get(after, 0) + 1
+            else:
+                at = self.order.index("generator")
+            self.order.insert(at, name)
+            if kind == "list":
+                self.list_keys.append(name)
+            else:
+                self.string_keys[name] = None
+        self.list_keys = [key for key in self.list_keys if key in self.order]
+
+
+def render_frontmatter(fields: dict, order: tuple[str, ...] | list[str] = KEY_ORDER) -> str:
     lines = ["---"]
-    for key in KEY_ORDER:
+    for key in order:
         value = fields.get(key)
         if isinstance(value, list):
             if value:
@@ -187,7 +238,8 @@ def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
 
 
-def check_meta(meta: object, errors: list[str]) -> dict:
+def check_meta(meta: object, errors: list[str], shape: Shape | None = None) -> dict:
+    shape = shape or Shape()
     if not isinstance(meta, dict):
         errors.append("meta must be a JSON object")
         return {}
@@ -195,8 +247,10 @@ def check_meta(meta: object, errors: list[str]) -> dict:
     for key, value in meta.items():
         if key in SET_BY_SCRIPT:
             errors.append(f"meta must not have {key!r}; the script sets it")
-        elif key in STRING_KEYS:
-            allowed = STRING_KEYS[key]
+        elif key in shape.omitted:
+            errors.append(f"{key!r} is not used in this place (it is left out with --omit-field)")
+        elif key in shape.string_keys:
+            allowed = shape.string_keys[key]
             if not isinstance(value, str) or not value.strip():
                 errors.append(f"{key!r} must be a non-empty string (leave the key out when there is no value)")
             elif allowed and value.strip() not in allowed:
@@ -205,13 +259,14 @@ def check_meta(meta: object, errors: list[str]) -> dict:
                 errors.append(f"{key!r} must be one line")
             else:
                 fields[key] = value.strip()
-        elif key in LIST_KEYS:
+        elif key in shape.list_keys:
             if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
                 errors.append(f"{key!r} must be a list of non-empty strings")
             else:
                 fields[key] = [v.strip() for v in value]
         else:
-            errors.append(f"unknown key {key!r} (allowed: {', '.join(tuple(STRING_KEYS) + LIST_KEYS)})")
+            allowed_keys = [k for k in shape.order if k in shape.string_keys or k in shape.list_keys]
+            errors.append(f"unknown key {key!r} (allowed: {', '.join(allowed_keys)})")
     for key in REQUIRED_KEYS:
         if key not in meta:
             errors.append(f"meta needs {key!r}")
@@ -260,9 +315,14 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
     except (OSError, ValueError) as exc:  # ValueError: not JSON, or not UTF-8
         errors.append(f"cannot read --meta (a JSON file in UTF-8): {exc}")
         meta = {}
-    fields = check_meta(meta, errors)
+    try:
+        shape = Shape(getattr(args, "extra_field", None), getattr(args, "omit_field", None))
+    except ValueError as exc:
+        errors.append(str(exc))
+        shape = Shape()
+    fields = check_meta(meta, errors, shape)
 
-    body_path = Path(args.body) if args.body else TEMPLATE
+    body_path = Path(args.body or getattr(args, "body_template", None) or TEMPLATE)
     try:
         body = check_body(read_text(body_path), errors)
     except (OSError, ValueError) as exc:  # ValueError: not UTF-8
@@ -290,7 +350,7 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
         return result, None
 
     note_id = str(uuid.uuid4())
-    for key in LIST_KEYS:
+    for key in shape.list_keys:
         fields.setdefault(key, [])
     fields.setdefault("status", "NotStarted")
     fields.setdefault("reviewStatus", "unreviewed")
@@ -306,13 +366,21 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
         "created": created_text, "noteId": note_id, "folderExists": folder.is_dir(),
         "bodyFromTemplate": args.body is None,
     })
-    return result, render_frontmatter(fields) + "\n" + body
+    return result, render_frontmatter(fields, shape.order) + "\n" + body
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--meta", required=True, help="JSON with generator, description, status, repositories, ...")
     parser.add_argument("--title", required=True, help="title of the note (no date); also the file name")
     parser.add_argument("--body", help="Markdown body without frontmatter; default is the body template")
+    parser.add_argument("--body-template", help="the body template of this place, used when --body is not given; "
+                        "default is the template next to this script")
+    parser.add_argument("--extra-field", action="append", metavar="NAME:TYPE[:AFTER]",
+                        help="a field of this place to add to the frontmatter and to allow in --meta: TYPE is "
+                        "list or string, AFTER the field it follows (default: before generator); may be repeated")
+    parser.add_argument("--omit-field", action="append", metavar="NAME",
+                        help="a field this place does not use (description, tags, priority, started, dueDate, "
+                        "activities, projects, actions, objectives, roles); may be repeated")
     parser.add_argument("--created", help="created/updated time, e.g. 2026-12-09T08:00:00+09:00; default is now")
     parser.add_argument("--file-name-prefix", help='what the file name starts with, before the title: a date '
                         'pattern of yyyy MM dd HH mm ss Z (offset, +0900) and T; default is "yyyyMMdd " '

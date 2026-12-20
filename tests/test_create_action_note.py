@@ -230,6 +230,30 @@ class CreateActionNoteTest(unittest.TestCase):
             self.assertEqual(code, 2, bad)
             self.assertFalse(result["written"])
 
+    def test_the_script_adds_and_leaves_out_fields(self):
+        meta = {**META, "owner": "山田", "watchers": ["a"]}
+        code, result = self.run_script(meta, BODY, "--extra-field", "owner:string:title", "--extra-field",
+                                       "watchers:list", "--omit-field", "roles", "--omit-field", "dueDate")
+        self.assertEqual(code, 0, result)
+        front = result["content"].split("---\n")[1]
+        expected = [key for key in KEYS if key not in ("roles", "dueDate")]
+        expected.insert(expected.index("title") + 1, "owner")
+        expected.insert(expected.index("generator"), "watchers")
+        self.assertEqual([line.split(":")[0] for line in front.splitlines() if not line.startswith(" ")], expected)
+        self.assertIn('\nowner: "山田"\n', front)
+        self.assertIn('\nwatchers:\n  - "a"\n', front)
+        for extra, part in ((("--omit-field", "status"), "cannot be left out"), (("--omit-field", "x"), "not a field"),
+                            (("--extra-field", "tags:list"), "already a field"),
+                            (("--extra-field", "owner"), "must be list or string"),
+                            (("--extra-field", "owner:string:roles", "--omit-field", "roles"), "not a field here"),
+                            (("--extra-field", "9x:list"), "ASCII letters")):
+            code, result = self.run_script(META, BODY, *extra)
+            self.assertEqual(code, 2, extra)
+            self.assertIn(part, " ".join(result["errors"]))
+        code, result = self.run_script({**META, "roles": ["a"]}, BODY, "--omit-field", "roles")
+        self.assertEqual(code, 2)
+        self.assertIn("not used in this place", " ".join(result["errors"]))
+
     def test_stops_on_a_tag_with_any_uppercase_letter(self):
         for tag in ("Äpfel", "ΑΒΓ", "Tag", "ℂode"):  # ℂ is uppercase and has no lowercase form
             code, result = self.run_script({**META, "tags": [tag]})

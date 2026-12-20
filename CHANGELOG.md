@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Frontmatterの項目とひな形（CLI 0.4.0）
+
+- 設定に、`frontmatter`（`extra_fields` で項目を足し、`omit_fields` で外す）と、`body_template`（本文のひな形のファイル）を足した（本人の決定）。どちらも、最上位にも、置き場所（`places`）ごとにも書ける。
+  - 項目は3つの層に分けた。核（`status`・`nextBy`・`noteId` など13個）は外せない。標準（`description`・`tags`・`priority`・`started`・`dueDate`・`activities`・`projects`・`actions`・`objectives`・`roles`）は外せる。独自の項目は、名前・型（`string` か `list`）・置く位置を決めて足せる。
+  - 既定（何も書かないとき）の項目とひな形は、前と同じ。作るノートの `schemaVersion` も `1.6.0` のまま。`activities`・`projects`・`objectives`・`roles` を既定から外すかは、公開の前に決める（今は、設定で外せる）。
+  - `new` と、Skillのスクリプト `scripts/create_note.py` に、引数 `--extra-field`・`--omit-field`・`--body-template` を足した。CLIは、省くと設定の値を使う。
+  - `config list`・`where` の結果に、`body_template` と `frontmatter`（`extra_fields`・`omit_fields`・項目の並び `fields`）が足された。`places` の各置き場所にも同じ項目が出る。
+  - 既にあるActionは変わらない。探す・読む・記録するコマンドは、どの項目を持つノートも扱う。
+  - 設定の `schema_version` は `"1.3.0"`。前の `"1.0.x"`〜`"1.2.x"` の設定は、そのまま読める。
+  - `references/action-format.md` に、置き場所が項目を足す・外すことと、外せない項目を書いた。
 ### 複数の置き場所（CLI 0.3.0）
 
 - 設定に、名前付きの置き場所 `places` と、既定の置き場所 `default_place` を足した（本人の決定）。置き場所ごとに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders` を持てる。書かなかった項目は、最上位の値を使う。

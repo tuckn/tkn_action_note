@@ -100,6 +100,12 @@ def new(args, settings: config.Settings) -> dict:
         args.dir = str(folder)
     if args.file_name_prefix is None:
         args.file_name_prefix = settings.file_name_prefix
+    if args.body_template is None and settings.body_template:
+        args.body_template = str(settings.body_template)
+    if args.extra_field is None:
+        args.extra_field = settings.extra_fields
+    if args.omit_field is None:
+        args.omit_field = settings.omit_fields
     result = create_note.create(args, dry_run=args.dry_run)
     if args.dry_run and "content" in result:
         if args.report:
