@@ -14,10 +14,10 @@ Actionの書き方は、TknVaultの Action Note Spec にだけあり、Vaultの�
 
 最初の版（2026-12-09）は、Action Note Spec からVaultの外でも要る所を写し、置き場所のフォルダに手順や仕様があればそちらに従う形にした。書き方が2か所にあり、片方を変えるともう片方も合わせる必要があったため、同じ日に本人が「Actionノートの書き方については1つのSkillに統合したい。TknVaultはそのSkillを参照するようにしたい」と決めた。
 
-- 書き方（どのフォルダでも要る決まり）の正本は、このSkillの `references/` にある。`action-format.md`（ノートの形）、`records.md`（記録の行・判断待ち・現在地・変えてよい範囲・本人が確かめる差分）、`unattended.md`（本人がその場にいない処理と差分案のブロック）。本文のひな形 `templates/body.md` は、任意の見出し・ラベル・案内文までそろえたフルセットで、Vaultのひな形と同じ内容である。
+- 書き方（どのフォルダでも要る決まり）の正本は、このSkillの `references/` にある。`action-format.md`（ノートの形）、`records.md`（記録の行・判断待ち・現在地・変えてよい範囲・本人が確かめる差分）、`unattended.md`（本人がその場にいない処理と差分案のブロック）。本文のひな形 `templates/body.md` は、任意の見出し・ラベル・案内文までそろえたフルセットである。Vaultには、ひな形を置かない（2026-12-20から）。
 - Vaultの Action Note Spec には、Vaultだけの事柄（`working/actions/{year}` の置き方、Baseでの一覧、親から子へのリンク、古い形のActionの読み方）だけを残した（2026-12-16に、さらに薄くした。下の「決まりの経緯」）。ほかの仕様が節へのリンクで使う見出しは、このSkillを指す短い節として残した。
-- Vaultでも、Actionを `scripts/create_note.py` で作る（2026-12-09に本人が決めた。このPCでは、ほとんどのActionをVaultに置くので、Skillの既定の処理だけでVaultに合うノートを作れるようにするため）。同じ日の前の版は、Vaultでは共通の作成コマンド `scripts/frontmatter/create.cjs` で作るとしていた。スクリプトは、Vaultの整形（`normalize`）が直さない形（`type` と `noteId` のほかの文字列を二重引用符で囲む）で書く。スクリプトはVaultのschemaを読まないので、Vaultのschemaでactionの項目・順・値を変えたら、スクリプトと `references/action-format.md` も合わせる（この決まりは、Vaultの `scripts/frontmatter/operations.md` にある）。Vaultのschemaにだけある任意の項目（`aliases`・`cover`・`nouns`）は、スクリプトでは書けない（要るときは、作った後に足す）。`create.cjs` は、QuickAddと、ほかのtypeのノートが使うので、Vaultに残っている。
-- 本文のひな形は、QuickAddがVaultの `templates/bodies/template-body-action.md` を使うので、Vaultにも同じ内容を置く（最後の案内文が指す先だけ違う）。ひな形を変えたら、Vaultのひな形も合わせる。
+- Vaultでも、Actionを `scripts/create_note.py` で作る（2026-12-09に本人が決めた。このPCでは、ほとんどのActionをVaultに置くので、Skillの既定の処理だけでVaultに合うノートを作れるようにするため）。同じ日の前の版は、Vaultでは共通の作成コマンド `scripts/frontmatter/create.cjs` で作るとしていた。スクリプトは、Vaultの整形（`normalize`）が直さない形（`type` と `noteId` のほかの文字列を二重引用符で囲む）で書く。スクリプトはVaultのschemaを読まない。Vaultのschemaは、既にあるActionの整形と検査のために残っているもので、こちらで項目・順・値を変えたら、Vaultのschemaも合わせるかを本人に確かめる（Vaultの `scripts/frontmatter/operations.md` の「actionのschema」）。Vaultのschemaにだけある任意の項目（`aliases`・`cover`・`nouns`）は、スクリプトでは書けない（要るときは、作った後に足す）。`create.cjs` は、ほかのtypeのノートのためにVaultに残っているが、Actionは作れない（2026-12-20から）。
+- 本文のひな形は、このSkillの `templates/body.md` だけにある。2026-12-20までは、QuickAddが使うVaultのひな形（`templates/bodies/template-body-action.md`）にも同じ内容を置き、両方を合わせていた。QuickAddの `Action` と一緒に消したので、ひな形を変えても、Vaultの側で合わせるものはない。
 - いつ使うか（きっかけ）は、2026-12-20から、`SKILL.md` の「いつ使うか」と説明（`description`）にある（下の「決まりの経緯」）。それまでは、グローバルの指示書の節「作業の決定・現状の記録（Action）」にだけ書き、このSkillには写していなかった。この節の正本は、リポジトリ `tkn-agent-harness` にある。
 - 2026-12-20に、このSkillの正本を、リポジトリ `tkn-agent-harness` の `user/skills/create-action-note/` から、このリポジトリ（`tkn_action_note`）へ移した。各AIの読む場所へ配るのは、前と同じく `tkn-agent-harness` の `tools/deploy.py` である。
 - 決まりの経緯は、下の「決まりの経緯」に置く。`SKILL.md` と `references/` には、手順と決まりだけを書く。
@@ -57,6 +57,7 @@ Action Note Spec（2026-12-06の版）にあった、決まりの日付と理由
 - 2026-12-20：CLIの設定で、ファイル名の先頭の形（`file_name_prefix`）、フォルダの分け方（`folder_pattern`）、名前付きの複数の置き場所（`places`・`default_place`）を決められるようにした（本人の依頼。CLIの版0.2.0と0.3.0）。版0.4.0で、Frontmatterの項目を足す・外す設定（`frontmatter`）と、本文のひな形の差し替え（`body_template`）も足した。項目は、核（外せない）・標準（外せる）・独自（足せる）の3層に分けた。`activities`・`projects`・`objectives`・`roles` は作者のノートの体系に由来する項目だが、作者のVaultと会社のPCのSkillが今の形に頼っているので、既定には残し、設定で外せるようにした。置き場所ごとに形を変えられる。置き場所の指示書が形を決めているときは、設定より指示書を優先し、引数で渡す。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す。
 - 2026-12-20：きっかけ（いつActionを探し、いつ記録するか）を、Skillの中（`SKILL.md` の「いつ使うか」と `description`）に持たせた（本人の決定。「指示書でなく、作業フォルダにこのSkillがあれば動く」形にするため）。指示書に決まりがあれば、そちらが先である。作者の環境では、グローバルの指示書の節が今もきっかけを決めている。同じ日に、`activities`・`projects`・`objectives`・`roles` を既定の項目から外した（本人の決定。最近使っておらず、要るときは手かAIで足す。CLIの版0.5.0）。ライセンスはMIT、文書は日本語、と本人が決めた。
 - 2026-12-20：Actionに書く文章の言語を、置き場所の指示書 → CLIの設定の `language` → 会話の言語、の順に決めることにした（本人の決定。CLIの版0.6.0）。会話の言語から自動で設定に書く案は採らず、残すかを本人に提案する形にした（1回の会話の言語で、置き場所の言語が固定されないようにするため。私の提案を本人が承認した）。CLIが書く行とひな形の案内文を、日本語のほかの言語にするのは、まだ作っていない。
+- 2026-12-20：TknVaultから、Actionを作る・整える仕組み（QuickAddの `Action`、本文のひな形、`create.cjs` のaction、Vault用のSkill `format-action-note`・`fill-action-frontmatter`）を外した（本人の決定。TknVaultをActionの置き場所だけにするため）。Vaultのschemaは、既にあるActionの整形と検査のために残し、新しく作ることだけを止めた。
 
 ## 流れ
 

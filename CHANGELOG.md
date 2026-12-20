@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### TknVaultとの関係の記述
+
+- Skillの `README.md` と `AGENTS.md` の、TknVaultについての古い記述を直した。TknVaultは、2026-12-20にActionを作る・整える仕組みを外したので、`templates/body.md` を変えても、Vaultのひな形を合わせる作業はない。項目・順・値を変えたときは、Vaultに残るschemaも合わせるかを本人に確かめる。Skillの手順とCLIの動きは変わらない。
+
 ### 文章の言語（CLI 0.6.0）
 
 - Actionに書く文章の言語の決め方を、`SKILL.md` の「文章の言語」に書いた（本人の決定）。順番は、置き場所の指示書 → CLIの設定の `language` → 本人との会話の言語。既にあるActionには、そのActionの言語で書き足す。会話の言語で決めたときは、設定に黙って書かず、残すかを本人に提案する。
