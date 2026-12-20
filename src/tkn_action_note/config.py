@@ -20,7 +20,7 @@ from .storage import diff
 from .yaml_nodes import InvalidYaml, mapping
 
 RELATIVE = Path(".tkn/action_note/config.yaml")
-VERSION = "1.1.0"  # 1.1: file_name_prefix, folder_pattern
+VERSION = "1.2.0"  # 1.1: file_name_prefix, folder_pattern. 1.2: places, default_place
 SAMPLE_TIME = datetime(2026, 12, 9, 8, 0, 0, tzinfo=UTC)
 
 
@@ -45,56 +45,104 @@ def initialize(dry_run: bool) -> dict:
     return {**result, "result": "unchanged"}
 
 
+PLACE_KEYS = ("actions_dir", "year_folders", "file_name_prefix", "folder_pattern")
+PLACE_NAME = re.compile(r"[\w-]+")
+
+
+def place_value(name: str, node: yaml.Node):
+    """The checked value of one of PLACE_KEYS, at the top level or inside a place."""
+    if not isinstance(node, yaml.ScalarNode):
+        raise InvalidYaml(f"{name} は単一の値にしてください")
+    value = node.value
+    tag = node.tag.removeprefix("tag:yaml.org,2002:")
+    if name == "actions_dir":
+        if tag == "null":
+            return None
+        if tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
+            return Path(value).expanduser().absolute()
+        raise ValueError("actions_dir は空欄かフォルダのパスにしてください")
+    if name == "year_folders":
+        if tag != "bool" or value not in ("true", "false"):
+            raise ValueError("year_folders は true または false にしてください")
+        return value == "true"
+    if name == "file_name_prefix":
+        if tag == "null":
+            return DEFAULT_FILE_NAME_PREFIX
+        if tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
+            # ValueError when it cannot start a file name
+            if is_reserved_name(name_prefix(value, SAMPLE_TIME) + "title.md"):
+                raise ValueError(f"file_name_prefix {value!r} は、Windowsの予約された名前になります")
+            return value
+        raise ValueError(
+            "file_name_prefix は日付の形の文字列にしてください（例: \"yyyyMMdd \"）。"
+            "既定に戻すときは空欄にします"
+        )
+    if tag == "null":
+        return None
+    if tag == "str" and value.strip():
+        subfolder(value, SAMPLE_TIME)  # ValueError when it cannot name folders
+        return value
+    raise ValueError("folder_pattern は空欄か、日付の形の文字列にしてください（例: \"yyyy/MM\"）")
+
+
+def pairs(node: yaml.Node, where: str) -> dict[str, yaml.Node]:
+    if not isinstance(node, yaml.MappingNode):
+        raise InvalidYaml(f"{where} はマッピングにしてください")
+    result = {}
+    for key, value in node.value:
+        if not isinstance(key, yaml.ScalarNode) or key.value in result:
+            raise ValueError(f"{where} の項目名が不正または重複しています")
+        result[key.value] = value
+    return result
+
+
 def validate(text: str) -> tuple[str, dict]:
+    """The schema version and the checked values of one settings file.
+
+    The values hold the items given at the top level, and under "places" the items given for
+    each named place. Nothing is merged or defaulted here.
+    """
     entries = mapping(text)
     values = {}
     version = None
     for name, (_, node) in entries.items():
-        if not isinstance(node, yaml.ScalarNode):
-            raise InvalidYaml(f"{name} は単一の値にしてください")
-        value = node.value
-        tag = node.tag.removeprefix("tag:yaml.org,2002:")
         if name == "schema_version":
             if (
-                node.style in ('"', "'")
-                and tag == "str"
-                and re.fullmatch(r"1\.[01]\.(0|[1-9][0-9]*)", value)
+                isinstance(node, yaml.ScalarNode)
+                and node.style in ('"', "'")
+                and node.tag.endswith(":str")
+                and re.fullmatch(r"1\.[012]\.(0|[1-9][0-9]*)", node.value)
             ):
-                version = value
-        elif name == "actions_dir":
+                version = node.value
+        elif name in PLACE_KEYS:
+            values[name] = place_value(name, node)
+        elif name == "default_place":
+            tag = node.tag.removeprefix("tag:yaml.org,2002:") if isinstance(node, yaml.ScalarNode) else ""
             if tag == "null":
                 values[name] = None
-            elif tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
-                values[name] = Path(value).expanduser().absolute()
+            elif tag == "str" and PLACE_NAME.fullmatch(node.value):
+                values[name] = node.value
             else:
-                raise ValueError("actions_dir は空欄かフォルダのパスにしてください")
-        elif name == "year_folders":
-            if tag != "bool" or value not in ("true", "false"):
-                raise ValueError("year_folders は true または false にしてください")
-            values[name] = value == "true"
-        elif name == "file_name_prefix":
-            if tag == "null":
-                values[name] = DEFAULT_FILE_NAME_PREFIX
-            elif tag == "str" and value.strip() and not re.search(r"[\0\r\n]", value):
-                # ValueError when it cannot start a file name
-                if is_reserved_name(name_prefix(value, SAMPLE_TIME) + "title.md"):
-                    raise ValueError(f"file_name_prefix {value!r} は、Windowsの予約された名前になります")
-                values[name] = value
-            else:
-                raise ValueError("file_name_prefix は日付の形の文字列にしてください（例: \"yyyyMMdd \"）")
-        elif name == "folder_pattern":
-            if tag == "null":
-                values[name] = None
-            elif tag == "str" and value.strip():
-                subfolder(value, SAMPLE_TIME)  # ValueError when it cannot name folders
-                values[name] = value
-            else:
-                raise ValueError("folder_pattern は空欄か、日付の形の文字列にしてください（例: \"yyyy/MM\"）")
+                raise ValueError("default_place は空欄か、places にある名前にしてください")
+        elif name == "places":
+            places = {}
+            for place, items in pairs(node, "places").items():
+                if not PLACE_NAME.fullmatch(place):
+                    raise ValueError(f"places の名前は、英数字・_・- にしてください: {place!r}")
+                places[place] = {}
+                for key, item in pairs(items, f"places.{place}").items():
+                    if key not in PLACE_KEYS:
+                        raise ValueError(f"未知の設定項目です: places.{place}.{key}")
+                    try:
+                        places[place][key] = place_value(key, item)
+                    except ValueError as exc:
+                        raise ValueError(f"places.{place}: {exc}") from exc
+            values[name] = places
         else:
             raise ValueError(f"未知の設定項目です: {name}")
     if not version:
         raise ValueError(
-            'schema_version は引用符付きの "1.1.0" にしてください（1.0.x と 1.1.x に対応）'
+            'schema_version は引用符付きの "1.2.0" にしてください（1.0.x〜1.2.x に対応）'
         )
     return version, values
 
@@ -114,6 +162,9 @@ class Settings:
     year_folders: bool
     file_name_prefix: str
     folder_pattern: str | None
+    place: str | None  # the selected place, None when the top-level items are used as they are
+    default_place: str | None
+    places: dict[str, dict]  # every place with its items filled in from the top level
     sources: dict[str, str]
     loaded: list[dict]
 
@@ -123,6 +174,12 @@ class Settings:
             "year_folders": self.year_folders,
             "folder_pattern": self.folder_pattern,
             "file_name_prefix": self.file_name_prefix,
+            "place": self.place,
+            "default_place": self.default_place,
+            "places": {
+                name: {key: str(v) if isinstance(v, Path) else v for key, v in items.items()}
+                for name, items in self.places.items()
+            },
             "sources": self.sources,
             "schema_version": VERSION,
             "loaded": self.loaded,
@@ -134,16 +191,29 @@ class Settings:
         pattern = self.folder_pattern or ("yyyy" if self.year_folders else None)
         return self.directory() / subfolder(pattern, moment) if pattern else self.directory()
 
+    def every_directory(self) -> dict[Path, str | None]:
+        """Each folder of Actions that the settings know, with the name of its (first) place."""
+        found: dict[Path, str | None] = {}
+        for name, items in self.places.items():
+            if items["actions_dir"] is not None:
+                found.setdefault(items["actions_dir"], name)
+        if self.actions_dir is not None:
+            found.setdefault(self.actions_dir, self.place)
+        return found
+
     def directory(self) -> Path:
         if self.actions_dir is None:
             raise ValueError(
-                f"actions_dir が未設定です。config init 後に {user_config()} の actions_dir "
+                (f"place {self.place!r} の " if self.place else "")
+                + f"actions_dir が未設定です。config init 後に {user_config()} の actions_dir "
                 "を設定するか、--dir を指定してください"
             )
         return self.actions_dir
 
 
-def resolve(config: str | None = None, directory: str | None = None) -> Settings:
+def resolve(
+    config: str | None = None, directory: str | None = None, place: str | None = None
+) -> Settings:
     paths = [("user", user_config())]
     local = Path.cwd() / RELATIVE
     if local.resolve() != user_config().resolve():
@@ -152,8 +222,11 @@ def resolve(config: str | None = None, directory: str | None = None) -> Settings
         paths.append(("--config", Path(config).expanduser().absolute()))
 
     values = {"actions_dir": None, "year_folders": False,
-              "file_name_prefix": DEFAULT_FILE_NAME_PREFIX, "folder_pattern": None}
+              "file_name_prefix": DEFAULT_FILE_NAME_PREFIX, "folder_pattern": None,
+              "default_place": None}
     sources = dict.fromkeys(values, "default")
+    places: dict[str, dict] = {}
+    place_sources: dict[str, dict] = {}
     loaded = []
     for source, path in paths:
         try:
@@ -168,12 +241,39 @@ def resolve(config: str | None = None, directory: str | None = None) -> Settings
         loaded.append(
             {"source": source, "path": str(path), "schema_version": version, "migrated": False}
         )
+        # Places merge by name, and the items of one place merge one by one: a later file may
+        # add a place, or change one item of a place an earlier file has.
+        for name, items in overrides.pop("places", {}).items():
+            places.setdefault(name, {}).update(items)
+            place_sources.setdefault(name, {}).update(
+                dict.fromkeys(items, f"{source}:places.{name}")
+            )
         values.update(overrides)
         sources.update(dict.fromkeys(overrides, source))
 
+    selected = values["default_place"]
+    if place is not None:
+        selected, sources["place"] = place, "--place"
+    else:
+        sources["place"] = sources["default_place"]
+    if selected is not None and selected not in places:
+        known = "、".join(sorted(places)) or "なし"
+        files = "、".join(item["path"] for item in loaded) or "なし"
+        raise ValueError(
+            f"place {selected!r}（{sources['place']} の指定）が、設定にありません。"
+            f"使える名前: {known}。読み込んだ設定: {files}。"
+            f"places に足すか、名前を直してください（設定がなければ config init で {user_config()} に作れます）"
+        )
+    top = {key: values[key] for key in PLACE_KEYS}
+    filled = {name: {**top, **items} for name, items in places.items()}
+    effective = dict(top)
+    if selected is not None:
+        effective = filled[selected]
+        sources.update(place_sources[selected])
     if directory is not None:
         if not directory.strip():
             raise ValueError("--dir にフォルダを指定してください")
-        values["actions_dir"] = Path(directory).expanduser().absolute()
+        effective = {**effective, "actions_dir": Path(directory).expanduser().absolute()}
         sources["actions_dir"] = "--dir"
-    return Settings(**values, sources=sources, loaded=loaded)
+    return Settings(**effective, place=selected, default_place=values["default_place"],
+                    places=filled, sources=sources, loaded=loaded)

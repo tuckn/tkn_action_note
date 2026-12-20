@@ -25,7 +25,7 @@ uv tool install .
 ```
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.2.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.3.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -45,7 +45,7 @@ tkn-action-note config init
 次は設定ファイル全体の例です。ホームフォルダの下の `actions` を使い、年ごとに分けます。
 
 ```yaml
-schema_version: "1.1.0"
+schema_version: "1.2.0"
 actions_dir: ~/actions
 folder_pattern: "yyyy"
 ```
@@ -148,11 +148,36 @@ tkn-action-note where --config ./other.yaml
 
 | 項目 | 既定値と効果 |
 | --- | --- |
-| `schema_version` | ファイルごとに必須。引用符付きの `"1.1.0"`。前の `1.0.x` の設定もそのまま読め、足りない項目は既定値になります。`1.1.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
+| `schema_version` | ファイルごとに必須。引用符付きの `"1.2.0"`。前の `1.0.x`・`1.1.x` の設定もそのまま読め、足りない項目は既定値になります。`1.2.x` の新しいパッチ版も読めます。移行や自動書き換えは行いません |
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
 | `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
 | `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
 | `year_folders` | `false`。前の形で、`true` は `folder_pattern: "yyyy"` と同じです。`folder_pattern` があれば、そちらを使います |
+
+| `places` | 未設定。名前を付けた置き場所の一覧です。名前は英数字・`_`・`-`。それぞれに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders` を書けます。書かなかった項目は、最上位の値を使います |
+| `default_place` | 未設定。`--place` を省いたときに使う置き場所の名前です。未設定なら、最上位の値をそのまま使います |
+
+置き場所を複数持つ（`places`）：
+
+```yaml
+schema_version: "1.2.0"
+folder_pattern: "yyyy"          # どの置き場所にも使う既定
+default_place: notes
+places:
+  notes:
+    actions_dir: ~/notes/actions
+  project-x:
+    actions_dir: 'C:\path\to\project-x\actions'
+    file_name_prefix: "yyyyMMddTHHmmssZ_"
+    folder_pattern:              # 空欄で、この置き場所だけ直下に置く
+```
+
+- `--place <名前>` は、どのコマンドにも付けられます（`config init` を除く）。省くと `default_place` を使います。
+- 名前が `places` にないときは、別の置き場所で実行せずに止まり、使える名前と、読み込んだ設定のパスを示します。
+- `find --all-places` は、設定にあるすべての置き場所を探し、各行に置き場所の名前 `place` を付けます。`--dir`・`--place` とは一緒に使えません。
+- 設定ファイルを重ねるとき、`places` は名前ごとに、1つの置き場所の中は項目ごとに重なります。違う名前は別の置き場所として残ります。作業フォルダの `./.tkn/action_note/config.yaml` に `default_place: project-x` とだけ書けば、そのフォルダでは `project-x` が既定になります。
+- `--dir` は、選んだ置き場所の `actions_dir` だけを、その回だけ置き換えます（ファイル名の形は、選んだ置き場所のものを使います）。
+- `show`・`log`・`set` を `--note-id` だけで呼ぶと、選んだ置き場所の中を探します。別の置き場所のノートは、`--place` を付けるか、パスで指定します。
 
 日付の形（`file_name_prefix` と `folder_pattern`）：
 

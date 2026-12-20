@@ -61,7 +61,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.2.0", self.run_cli("--version").stdout)
+        self.assertIn("0.3.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -85,7 +85,7 @@ class CliTests(unittest.TestCase):
     def test_init_and_five_layers(self):
         self.assertFalse(self.cli("config", "list")["year_folders"])
         self.assertEqual(self.cli("config", "init")["path"], str(self.user))
-        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.1.0"\n'))
+        self.assertTrue(self.user.read_bytes().startswith(b'schema_version: "1.2.0"\n'))
         self.assertEqual(self.cli("config", "init")["result"], "unchanged")
         self.user.write_bytes((SCHEMA + "actions_dir: ~/notes\nyear_folders: true\n").encode())
         orig = snapshot(self.root)
@@ -100,10 +100,11 @@ class CliTests(unittest.TestCase):
         where = self.cli("where")
         self.assertEqual(where["actions_dir"], str(self.cwd / "relative"))
         self.assertTrue(where["year_folders"])
-        self.assertEqual(where["schema_version"], "1.1.0")
+        self.assertEqual(where["schema_version"], "1.2.0")
         self.assertEqual(where["loaded"][1]["schema_version"], "1.0.9")
         self.assertEqual(where["sources"], {"actions_dir": "workspace", "year_folders": "user",
-                                            "file_name_prefix": "default", "folder_pattern": "default"})
+                                            "file_name_prefix": "default", "folder_pattern": "default",
+                                            "default_place": "default", "place": "default"})
         extra = self.root / "extra.yaml"
         extra.write_bytes((SCHEMA + "actions_dir: extra\nyear_folders: false\n").encode())
         where = self.cli("--config", extra, "where")
@@ -112,7 +113,8 @@ class CliTests(unittest.TestCase):
         result = self.cli("config", "list", "--dir", "chosen", "--config", extra)
         self.assertEqual(result["actions_dir"], str(self.cwd / "chosen"))
         self.assertEqual(result["sources"], {"actions_dir": "--dir", "year_folders": "--config",
-                                             "file_name_prefix": "default", "folder_pattern": "default"})
+                                             "file_name_prefix": "default", "folder_pattern": "default",
+                                             "default_place": "default", "place": "default"})
 
     def test_validation_before_merge(self):
         self.cli("where", "--dir", "ok", "--config", "absent.yaml", code=2)
@@ -139,6 +141,13 @@ class CliTests(unittest.TestCase):
             "file_name_prefix: ''",
             "file_name_prefix: \"'NUL.'\"",
             "file_name_prefix: \"''\"",
+            "places: [a]",
+            "places:\n  'bad name': {}",
+            "places:\n  a:\n    other: 1",
+            "places:\n  a:\n    folder_pattern: year",
+            "places:\n  a: {}\n  a: {}",
+            "default_place: [a]",
+            "default_place: missing",
             "folder_pattern: \"'LPT\u00b2'\"",
         ):
             self.user.write_bytes((SCHEMA + bad).encode())
@@ -148,7 +157,7 @@ class CliTests(unittest.TestCase):
             "1.0.0",
             '"1.0"',
             '"0.9.0"',
-            '"1.2.0"',
+            '"1.3.0"',
             '"2.0.0"',
             '"1.0.01"',
             '"1.0.0-rc"',
@@ -189,6 +198,64 @@ class CliTests(unittest.TestCase):
         self.assertEqual((where["file_name_prefix"], where["folder_pattern"]), ("yyyyMMdd ", None))
         self.assertEqual(where["sources"]["folder_pattern"], "workspace")
         self.assertEqual(Path(self.cli(*NEW, *created)["path"]).parts[-3:-1], ("notes", "2026"))
+
+    def test_places(self):
+        created = ("--created", "2026-12-09T08:05:06+09:00")
+        self.user.parent.mkdir(parents=True)
+        self.user.write_bytes(
+            b'schema_version: "1.2.0"\nfolder_pattern: yyyy\ndefault_place: notes\nplaces:\n'
+            b"  notes:\n    actions_dir: notes\n"
+            b'  project-x:\n    actions_dir: px\n    file_name_prefix: "yyyyMMddTHHmmssZ_"\n'
+            b"    folder_pattern:\n")
+        where = self.cli("where")
+        self.assertEqual((where["place"], where["actions_dir"]), ("notes", str(self.cwd / "notes")))
+        self.assertEqual(where["sources"]["actions_dir"], "user:places.notes")
+        self.assertEqual(where["sources"]["place"], "user")
+        self.assertEqual(where["places"]["project-x"], {
+            "actions_dir": str(self.cwd / "px"), "year_folders": False,
+            "file_name_prefix": "yyyyMMddTHHmmssZ_", "folder_pattern": None})
+        # The default place takes what it does not give from the top level.
+        first = Path(self.cli(*NEW, *created, "--write")["path"])
+        self.assertEqual(first.parts[-3:-1], ("notes", "2026"))
+        self.assertTrue(first.name.startswith("20261209 "))
+        second = Path(self.cli(*NEW, *created, "--place", "project-x", "--write")["path"])
+        self.assertEqual(second.parent, self.cwd / "px")
+        self.assertTrue(second.name.startswith("20261209T080506+0900_"))
+        self.assertEqual(self.cli("find")["count"], 1)
+        self.assertEqual(self.cli("find", "--place", "project-x")["notes"][0]["path"], str(second))
+        everywhere = self.cli("find", "--all-places")
+        self.assertEqual({row["place"]: row["path"] for row in everywhere["notes"]},
+                         {"notes": str(first), "project-x": str(second)})
+        for extra in (("--dir", "px"), ("--place", "notes")):
+            self.cli("find", "--all-places", *extra, code=2)
+        # A workspace file changes one item of a place and the default; the rest stays.
+        self.local.parent.mkdir(parents=True)
+        self.local.write_bytes(
+            b'schema_version: "1.2.0"\ndefault_place: project-x\nplaces:\n  project-x:\n'
+            b'    file_name_prefix: "yyyy-MM-dd_"\n  extra:\n    actions_dir: extra\n')
+        where = self.cli("where")
+        self.assertEqual((where["place"], where["actions_dir"]), ("project-x", str(self.cwd / "px")))
+        self.assertEqual(where["file_name_prefix"], "yyyy-MM-dd_")
+        self.assertEqual(where["sources"]["file_name_prefix"], "workspace:places.project-x")
+        self.assertEqual(where["sources"]["actions_dir"], "user:places.project-x")
+        self.assertEqual(sorted(where["places"]), ["extra", "notes", "project-x"])
+        # --dir keeps the file name rule of the place; a note is found again by its id in the place.
+        direct = Path(self.cli(*NEW, *created, "--dir", "direct")["path"])
+        self.assertEqual((direct.parent.name, direct.name[:11]), ("direct", "2026-12-09_"))
+        note_id = self.cli("show", second)["noteId"]
+        self.assertEqual(self.cli("show", "--note-id", note_id)["path"], str(second))
+        self.cli("show", "--note-id", note_id, "--place", "notes", code=2)
+        # A name that is not there: nothing is guessed.
+        error = self.cli("where", "--place", "nowhere", code=2)["errors"][0]
+        for part in ("'nowhere'", "--place", "extra、notes、project-x", str(self.user), str(self.local)):
+            self.assertIn(part, error)
+        self.local.write_bytes(b'schema_version: "1.2.0"\ndefault_place: gone\n')
+        error = self.cli("find", code=2)["errors"][0]
+        self.assertIn("'gone'（workspace の指定）", error)
+        self.cli("config", "init", "--place", "notes", code=2)
+        # A place without a folder says which place it is.
+        self.local.write_bytes(b'schema_version: "1.2.0"\nplaces:\n  empty: {}\n')
+        self.assertIn("place 'empty'", self.cli("find", "--place", "empty", code=2)["errors"][0])
 
     def test_end_to_end(self):
         self.cli("config", "init")

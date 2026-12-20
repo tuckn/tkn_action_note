@@ -86,6 +86,22 @@ def find(
     return {"count": len(notes), "notes": notes, "skipped": skipped}
 
 
+def find_everywhere(settings: Settings, **filters) -> dict:
+    """find over the folder of every place, each note with the name of its place."""
+    folders = settings.every_directory()
+    if not folders:
+        settings.directory()  # raises with how to set a place
+    total = {"count": 0, "notes": [], "skipped": []}
+    for folder, place in folders.items():
+        found = find(folder, **filters)
+        for row in found["notes"]:
+            row["place"] = place
+        total["notes"] += found["notes"]
+        total["skipped"] += found["skipped"]
+    total["count"] = len(total["notes"])
+    return total
+
+
 def locate(settings: Settings, path: str | None, note_id: UUID | None) -> Note:
     if path:
         target = Path(path).expanduser().absolute()

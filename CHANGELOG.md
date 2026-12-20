@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 複数の置き場所（CLI 0.3.0）
+
+- 設定に、名前付きの置き場所 `places` と、既定の置き場所 `default_place` を足した（本人の決定）。置き場所ごとに `actions_dir`・`file_name_prefix`・`folder_pattern`・`year_folders` を持てる。書かなかった項目は、最上位の値を使う。
+  - `--place <名前>` で選ぶ。省くと `default_place`、それもなければ、前と同じく最上位の値を使う。`places` を書かなければ、動きは変わらない。
+  - `find --all-places` で、設定にあるすべての置き場所を探せる。各行に、置き場所の名前 `place` が付く。
+  - `config list`・`where` の結果に、`place`（今使う置き場所）・`default_place`・`places`（全部の一覧）が足された。設定元 `sources` には、`place` と `default_place` が足され、置き場所から決まった値は `user:places.<名前>` のように出る。結果のJSONを読む処理は、項目が増えたことに合わせる。
+  - 名前が `places` にないときは、別の置き場所で実行せずに止まる。
+  - 設定の `schema_version` は `"1.2.0"`。前の `"1.0.x"`・`"1.1.x"` の設定は、そのまま読める。
+  - `SKILL.md` に、置き場所を名前で選ぶ・全部を探す手順を足した。
 ### ファイル名とフォルダの形（CLI 0.2.0）
 
 - 設定に、`file_name_prefix`（ファイル名の、題の前の部分）と `folder_pattern`（置き場所の下に作るフォルダ）を足した（本人の依頼）。日付の形（`yyyy`・`MM`・`dd`・`HH`・`mm`・`ss`・`Z`・`T`）で書く。例：`file_name_prefix: "yyyyMMddTHHmmssZ_"` は `20261209T080506+0900_<題>.md`、`folder_pattern: "yyyy/MM"` は `2026/12/` になる。

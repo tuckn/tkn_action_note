@@ -28,6 +28,7 @@ def parser():
     common.add_argument("-v", "--verbose", action="store_true", help="診断ログも表示")
     common.add_argument("--config", help="追加の設定ファイル")
     common.add_argument("--dir", help="Actionの置き場所。new ではこの直下に作成")
+    common.add_argument("--place", help="設定の places にある置き場所の名前（既定は default_place）")
     root = Parser(
         prog="tkn-action-note",
         parents=[common],
@@ -65,6 +66,8 @@ def parser():
     find.add_argument("--open", action="store_true", help="終了したActionを除く")
     find.add_argument("--next-by", choices=create_note.NEXT_BY)
     find.add_argument("--text", help="title または description の部分一致")
+    find.add_argument("--all-places", action="store_true",
+                      help="設定にあるすべての置き場所を検索（--dir・--place とは併用不可）")
     show = add("show", "1件の現在地を表示")
     show.add_argument("--log-lines", type=int, default=5, help="最新の記録の件数（既定5）")
     log = add("log", "Log に1行を追加し、確認状態と更新日時を更新", write=True)
@@ -112,12 +115,17 @@ def new(args, settings: config.Settings) -> dict:
 def execute(args, log):
     command = args.command
     if command == "config" and args.operation == "init":
-        if hasattr(args, "config") or hasattr(args, "dir"):
+        if hasattr(args, "config") or hasattr(args, "dir") or hasattr(args, "place"):
             raise ValueError(
-                "config init はユーザー設定専用です。--config と --dir を外してください"
+                "config init はユーザー設定専用です。--config・--dir・--place を外してください"
             )
         return config.initialize(args.dry_run)
-    settings = config.resolve(getattr(args, "config", None), getattr(args, "dir", None))
+    everywhere = command == "find" and args.all_places
+    if everywhere and (hasattr(args, "dir") or hasattr(args, "place")):
+        raise ValueError("--all-places は、--dir・--place と一緒に指定できません")
+    settings = config.resolve(
+        getattr(args, "config", None), getattr(args, "dir", None), getattr(args, "place", None)
+    )
     log.debug("設定ファイル %d 件", len(settings.loaded))
     if command in ("config", "where"):
         log.info("解決した設定を表示します")
@@ -131,8 +139,8 @@ def execute(args, log):
     if command == "new":
         return new(args, settings)
     if command == "find":
-        return search.find(
-            settings.directory(),
+        return (search.find_everywhere if everywhere else search.find)(
+            settings if everywhere else settings.directory(),
             repo=args.repo,
             statuses=args.status,
             open_only=args.open,
