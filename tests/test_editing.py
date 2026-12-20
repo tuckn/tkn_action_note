@@ -214,6 +214,33 @@ class EditingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "HTMLコメント"):
             self.edit(**LOG)
 
+    def test_comment_marks_in_code_and_after_an_item_and_deep_backticks_in_a_fence(self):
+        body = (
+            "\n## 3. Gaps & Actions\n\n- [ ] 記号 `<!--` を説明する\n\n### 判断待ち\n\n"
+            "- [x] 採用する <!--\n  注記\n-->\n- [ ] 次の問い <!-- 一行の注記 -->\n"
+            "\n## 5. Log\n\n### 2026-01-01\n\n```markdown\n    ```\n## 5. Log\n- DONE (x): 例の行。根拠: x\n```\n\n"
+            "- DONE (Example): 本当の行。根拠: 試験\n"
+        )
+        shown = Body(body).show(5)
+        self.assertEqual(shown["tasks"], ["記号 `<!--` を説明する"])
+        self.assertEqual(shown["decisions"], {"unchecked": ["次の問い"], "checked": ["採用する"]})
+        self.assertEqual([row["line"] for row in shown["log"]], ["- DONE (Example): 本当の行。根拠: 試験"])
+        self.path.write_bytes((FRONT + body).encode())
+        self.edit(**LOG, date="2026-01-01")
+        self.assertTrue(self.path.read_text(encoding="utf-8").endswith("本当の行。根拠: 試験\n" + ROW + "\n"))
+
+    def test_a_failed_replace_keeps_the_note(self):
+        self.path.write_bytes(FRONT.encode())
+        temp = self.path.with_name("temp.tmp")
+        temp.write_bytes(b"new content")
+        if os.name != "nt":
+            self.skipTest("ReplaceFileW is used on Windows only")
+        # An open handle without delete sharing makes the replace fail.
+        with open(self.path, "rb"), self.assertRaises(OSError):
+            storage.replace_file(temp, self.path)
+        self.assertEqual(self.path.read_bytes(), FRONT.encode())
+        self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), sorted([self.path.name, "temp.tmp"]))
+
     def test_ambiguous_target(self):
         for text in (
             FRONT.replace("nextBy: ai", "nextBy: |\n  user\n  other"),

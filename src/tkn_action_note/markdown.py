@@ -8,6 +8,37 @@ FENCE = re.compile(r"^\s*(\x60{3,}|~{3,})")
 TASK = re.compile(r"^\s*[-*+] +\[([ xX])\]\s+(.+)$")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
+CODE_SPAN = re.compile(r"(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)")
+
+
+def indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def without_comments(line: str, inside: bool) -> tuple[str | None, bool]:
+    """The line without its HTML comments, and whether a comment is still open after it.
+
+    None when nothing of the line is outside a comment. Comment marks inside inline code
+    are text.
+    """
+    masked = CODE_SPAN.sub(lambda m: "\0" * len(m[0]), line)
+    kept, at, touched = [], 0, inside
+    while True:
+        if inside:
+            end = masked.find("-->", at)
+            if end < 0:
+                break
+            at, inside = end + 3, False
+        else:
+            start = masked.find("<!--", at)
+            if start < 0:
+                kept.append(line[at:])
+                break
+            kept.append(line[at:start])
+            at, inside, touched = start + 4, True, True
+    text = "".join(kept)
+    return (None if touched and not text.strip() else text), inside
+
 
 class Body:
     def __init__(self, text: str):
@@ -15,31 +46,37 @@ class Body:
         self.headings = {}
         self.visible = {}
         self.proposal = False
-        fence = None
+        fence = None  # (marker character, marker length, indentation of the opening fence)
         comment = False
-        for i, line in enumerate(self.lines):
-            line = line.rstrip("\r\n")
+        for i, raw in enumerate(self.lines):
+            raw = raw.rstrip("\r\n")
             if fence:
-                if fence.fullmatch(line):
+                # A closing fence is indented at most 3 more than the opening one: deeper
+                # backticks are part of the code.
+                close = FENCE.match(raw)
+                if (
+                    close
+                    and close[1][0] == fence[0]
+                    and len(close[1]) >= fence[1]
+                    and not raw[close.end():].strip()
+                    and indent(raw) < fence[2] + 4
+                ):
                     fence = None
                 continue
-            if comment:  # inside <!-- ... -->: nothing there is a heading, a task or a record
-                comment = "-->" not in line
+            if not comment and (match := FENCE.match(raw)):
+                fence = (match[1][0], len(match[1]), indent(raw))
                 continue
-            if match := FENCE.match(line):
-                marker = match[1]
-                fence = re.compile(r"\s*" + marker + marker[0] + r"*[ \t]*")
+            # Take <!-- ... --> out of the line. Inline code keeps its text: `<!--` there
+            # opens nothing.
+            line, comment = without_comments(raw, comment)
+            if line is None:
                 continue
-            if "<!--" in line:
-                comment = "-->" not in line.rsplit("<!--", 1)[1]
-                if comment or line.lstrip().startswith("<!--"):
-                    continue
             if re.match(r"^ {0,3}>[ \t]*\[!ai-proposal\]", line, re.IGNORECASE):
                 self.proposal = True
             if match := HEADING.fullmatch(line):
                 self.headings[i] = (len(match[1]), match[2])
             elif line.strip() and not line.lstrip().startswith(">"):
-                self.visible[i] = line
+                self.visible[i] = line.rstrip()
         self.unclosed = fence is not None or comment
 
     def section(self, name: str) -> tuple[int, int]:

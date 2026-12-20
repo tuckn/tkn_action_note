@@ -5,6 +5,7 @@ import difflib
 import os
 import stat
 import tempfile
+import uuid
 from pathlib import Path
 
 
@@ -32,15 +33,28 @@ def replace_file(temp: Path, path: Path) -> None:
         kernel32.ReplaceFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
                                           ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
         kernel32.ReplaceFileW.restype = ctypes.c_int
+
         def long_path(value: Path) -> str:
             text = str(value.resolve())
             return text if text.startswith("\\\\") else "\\\\?\\" + text
-        if not kernel32.ReplaceFileW(long_path(path), long_path(temp), None, 0, None, None):
-            error = ctypes.get_last_error()
-            if not path.exists():
-                raise ValueError(f"書き込む直前にファイルがなくなりました。探し直してください: {path}")
-            raise OSError(error, f"{ctypes.FormatError(error)}: {path}")
-        return
+
+        # With a backup name the old note is never lost half way: it keeps its name, or it
+        # sits under the backup name and is put back below.
+        backup = path.with_name(f".{uuid.uuid4()}.bak")
+        done = kernel32.ReplaceFileW(long_path(path), long_path(temp), long_path(backup),
+                                     0, None, None)
+        error = ctypes.get_last_error()
+        if not done and backup.exists() and not path.exists():
+            backup.rename(path)  # ERROR_UNABLE_TO_MOVE_REPLACEMENT_2
+        if done:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                pass  # the note is written; a leftover .bak is only a copy of the old text
+            return
+        if not path.exists():
+            raise ValueError(f"書き込む直前にファイルがなくなりました。探し直してください: {path}")
+        raise OSError(error, f"{ctypes.FormatError(error)}: {path}")
     if not path.is_file():
         raise ValueError(f"書き込む直前にファイルがなくなりました。探し直してください: {path}")
     temp.replace(path)
