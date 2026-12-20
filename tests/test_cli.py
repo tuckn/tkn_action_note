@@ -138,6 +138,8 @@ class CliTests(unittest.TestCase):
             "folder_pattern: \"'aux'/yyyy\"",
             "file_name_prefix: ''",
             "file_name_prefix: \"'NUL.'\"",
+            "file_name_prefix: \"''\"",
+            "folder_pattern: \"'LPT\u00b2'\"",
         ):
             self.user.write_bytes((SCHEMA + bad).encode())
             self.assertIn(str(self.user), self.cli("find", "--dir", ".", code=2)["errors"][0])

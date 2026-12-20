@@ -68,7 +68,8 @@ OFFSET = re.compile(r"[+-](\d{2}):(\d{2})$")
 UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 LEADING_DATE = re.compile(r"^\d{8}\b")
 DEFAULT_FILE_NAME_PREFIX = "yyyyMMdd "
-RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(1, 10))}
+RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+                  *(f"{port}{n}" for port in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3")}
 DATE_TOKEN = re.compile(r"'[^']*'|yyyy|MM|dd|HH|mm|ss|Z|.", re.DOTALL)
 PATH_LIKE = re.compile(r"[\\/:]")
 
@@ -139,7 +140,7 @@ def format_date_pattern(pattern: str, moment: datetime) -> str:
 
 def is_reserved_name(name: str) -> bool:
     """True for a name Windows keeps for a device (NUL, aux.txt, COM1.md ...), whatever the case."""
-    return name.split(".")[0].strip().upper() in RESERVED_NAMES
+    return name.partition(".")[0].rstrip(" ").upper() in RESERVED_NAMES
 
 
 def name_prefix(pattern: str, created: datetime) -> str:
@@ -147,6 +148,8 @@ def name_prefix(pattern: str, created: datetime) -> str:
     if not pattern.strip():
         raise ValueError("it is empty; leave it out to use the default")
     prefix = format_date_pattern(pattern, created)
+    if not prefix.strip():
+        raise ValueError(f"{pattern!r} gives nothing; leave it out to use the default")
     if UNSAFE_CHARS.search(prefix) or prefix != prefix.lstrip():
         raise ValueError(f"{pattern!r} gives {prefix!r}, which cannot start a file name")
     return prefix

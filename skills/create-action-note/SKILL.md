@@ -47,7 +47,7 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 | `Log` に行を足す | `tkn-action-note log "<パス>" --note-id <noteId> --kind DONE --actor "<AI名>" --text "<結論>" --basis "<根拠>"`（`--kind` は `DECIDED`・`DONE`・`CHECKED`。`--date` で日付を指定できる） |
 | 現在地を直す | `tkn-action-note set "<パス>" --note-id <noteId> --next-by user --next-step "<求めること>"`（未設定にするときは、値を空文字にする） |
 | `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（変えた場所の記録の行も、同じ書き込みで足される） |
-| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所の指示書がファイル名の形やフォルダの分け方を決めているときは、設定より指示書を優先し、`--dir` と `--file-name-prefix` で渡す） |
+| 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所の指示書が、設定と違うファイル名の形を決めているときは `--file-name-prefix` で、設定と違うフォルダの分け方を決めているときは `--dir`（作るフォルダそのもの）で渡す。片方だけが違うときは、その片方だけを渡す。`--dir` を渡すと、設定のフォルダの分け方は使われない） |
 
 ## 探して読む
 
