@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from tkn_action_note import console, editing, storage
-from tkn_action_note.create_note import TEMPLATE
+from tkn_action_note.create_note import TEMPLATE_FILES
 from tkn_action_note.markdown import Body
 from tkn_action_note.notes import Note
 
@@ -311,7 +311,9 @@ class PackagingTests(unittest.TestCase):
             (package / "create_note.py").read_bytes(),
             (skill / "scripts/create_note.py").read_bytes(),
         )
-        self.assertEqual(TEMPLATE.read_bytes(), (skill / "templates/body.md").read_bytes())
+        for language, name in (("ja", "body.md"), ("en", "body.en.md")):
+            self.assertEqual(TEMPLATE_FILES[language], skill / "templates" / name)
+            self.assertTrue(TEMPLATE_FILES[language].is_file())
 
     def test_log_color(self):
         stream = mock.Mock()

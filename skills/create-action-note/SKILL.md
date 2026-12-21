@@ -2,7 +2,7 @@
 name: create-action-note
 description: まとまった作業（実装・設計・運用の変更・調査など）に着手するときと、本人が決めたとき・作業の段階が変わったときに使う（指示書に書いてなくても使う）。作業の決定・現状を記録するActionノート（Frontmatter付きのMarkdown。type action）を、探す・読む・新しく作る・Logに行を足す・現在地を直すときに使う。ノートを集めるフォルダ（Obsidianの保管庫など）でも、個別のプロジェクトの作業フォルダでも使う。置き場所は、本人の指示か、開いているフォルダの指示書（AGENTS.mdなど）に従い、なければ利用者共通の指示書（グローバルの指示書）が決める既定の置き場所を使う。Actionの書き方（ノートの形、Logの行、判断待ち、現在地、変えてよい範囲）の正本はこのSkillで、どの置き場所でも従う。置き場所のフォルダだけの事柄と作成コマンドがあれば、それも合わせて従う。まとまった作業に着手して対応するActionを探すとき、本人の決定や作業の段階の変化をActionに記録するとき、「Actionを作って」「Actionに記録して」「判断待ちに入れて」という依頼に使う。日次ログやCHANGELOGへの記録、AIの回答・助言そのものを残すノート、Action本文の大きな整理（置き場所に専用の手順があれば、それを使う）には使わない。
 metadata:
-  requires-cli-tkn-action-note: ">=0.7.0,<0.8.0"
+  requires-cli-tkn-action-note: ">=0.8.0,<0.9.0"
 ---
 
 # Create Action Note
@@ -53,11 +53,12 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 
 - 既にあるActionに書き足すときは、そのActionが書かれている言語に合わせる。
 - 3で決めたときは、その置き場所の言語として残すかを、本人に提案するだけにする（残す先は、CLIの設定の `places.<名前>.language` か、フォルダの指示書）。会話の言語を、黙って設定に書かない。
-- 決まった形の部分は、言語によらず、references のとおりに書く：Frontmatterの項目名と値（`status` の `InProgress` など）、本文の区分の見出し（`## 1. Context …`）とラベル（`**Background**` など）、`Log` の行の種類（`DECIDED`・`DONE`・`CHECKED`）と「根拠:」、小見出し「判断待ち」。CLIが書く行（`log` の形、`set` が足す記録の行）と、同梱の本文のひな形の案内文は、今は日本語である。
+- 決まった形の部分は、references のとおりに書く。Frontmatterの項目名と値（`status` の `InProgress` など）、本文の区分の見出し（`## 1. Context …`）とラベル（`**Background**` など）、`Log` の行の種類（`DECIDED`・`DONE`・`CHECKED`）は、言語によらず同じである。`Log` の行の「根拠:」と小見出し「判断待ち」は、英語のActionでは `Basis:` と `Pending decisions` にする（references/records.md）。日本語・英語のほかの言語のActionでは、英語の形を使う。
+- CLIが書く行の言語は、`--language ja`・`--language en`、そのActionの最新の記録の行、設定の `language`、日本語の順に決まる。会話の言語や指示書で英語に決めた新しいActionでは、`new` と最初の `log` に `--language en` を付ける。
 
 ## CLI `tkn-action-note`（あれば使う）
 
-決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、新しく作る）は、CLI `tkn-action-note` があれば、CLIで行う。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、ファイル名が変わったときの探し直しを、CLIが決まりどおりに行う。
+決まった形の処理（探す、現在地を読む、`Log` に行を足す、現在地を直す、判断待ちの項目を足す・消す、作業のチェックを付ける、形を検査する、本人が確かめる差分を出す、新しく作る）は、CLI `tkn-action-note` があれば、CLIで行う。日付の見出しの位置、`updated`・`reviewStatus`、終了のときの `completed`、ファイル名が変わったときの探し直しを、CLIが決まりどおりに行う。
 
 - 使う前に、`tkn-action-note --version` で版を確かめる。求める版は、このファイルのFrontmatterの `metadata` の `requires-cli-tkn-action-note` にある（`>=` が下限、`<` が上限）。
   - 動かない、または下限より古いときは、CLIを使わずに、下の各節の手順を手で行う（新しく作るときは、このSkillのスクリプトを使う）。古いときは、CLIを新しくする必要を本人に伝える。CLIを入れる・新しくするかは、本人が決める。
@@ -66,10 +67,10 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 - 置き場所を、CLIの設定のほか（本人の指示、フォルダの指示書、利用者共通の指示書、本人に尋ねた答え）で決めたときは、`--dir "<置き場所>"` を付けて、その置き場所を渡す。CLIの設定で決めたときは、付けない。ただし、先に `where --json` の `places` を見て、その置き場所と同じ `actions_dir` の名前付きの置き場所があれば、`--dir` の代わりに `--place <名前>` で選ぶ（その置き場所のファイル名の形・フォルダの分け方・項目・ひな形が使われる）。なければ `--dir` で渡すが、`--dir` が変えるのは置き場所だけで、ファイル名の形・項目・ひな形は、選んだ置き場所の値を使う。選んでいなければCLIの既定値を使う。新しく作るときに、それがその置き場所に合わなければ、置き場所の指示書と既にあるActionに合わせて、`--standard-fields`・`--extra-field`・`--omit-field`・`--file-name-prefix`・`--body` で形を渡す。
 - 設定が、名前付きの置き場所（`places`）を複数持つことがある。`where --json` の `place` が今使う置き場所の名前、`places` が全部の一覧である。本人や指示書が置き場所を名前で言ったときは、`--place <名前>` で選ぶ。省いたときは `default_place`、それもなければ唯一の置き場所を使う。決まらなければ未選択である。どの置き場所のActionか分からないときは、`find --all-places` で全部を探す（各行の `place` が置き場所の名前）。見つけたActionは、パスと `--note-id` で指定する。その行の `place` を `--place <名前>` で渡す（パスにファイルがなくなったときに、その置き場所を探し直すため）。結果の `unsearched` は、読めなかった置き場所（まだフォルダがない、など）の一覧である。
 - 結果を読むときは `--json` を付ける。終了コードは、成功が0、止めたときが2で、理由は `errors` にある。止まったら、理由を読んで直す。別の書き方で無理に書かない。
-- 既にあるActionを変えるコマンド（`log`・`set`）は、`--dry-run` を付けると、書かずに差分を見せる。
+- 既にあるActionを変えるコマンド（`log`・`set`・`decision`・`task check`）は、`--dry-run` を付けると、書かずに差分を見せる。
 - ノートは、パスで指定する。`--note-id <noteId>` を一緒に渡すと、パスにファイルがないときに、置き場所を `noteId` で探し直す。
-- CLIは、判断待ちの項目を足す・消す、作業のチェックを付ける、本文を直す、は行わない。これらは、下の節と references のとおりに、手で行う。
-- 1つの編集で行うと決まっている変更は、CLIと手の編集に分けず、全部を手で、1回の編集で行う。判断待ちの決まった項目を消すことと、その決定の `Log` の行を足すこと（references/records.md の「判断待ち」）が、これに当たる。分けると、行を足した後で止まったときに、次に読んだAIが同じ決定をもう一度記録する。
+- CLIは、下の表にない本文の直し（作業の追加、文の書き換えなど）は行わない。下の節と references のとおりに、手で行う。
+- 1つの編集で行うと決まっている変更は、1つのコマンドか、1回の手の編集で行い、分けない。判断待ちの決まった項目を消すことと、その決定の `Log` の行を足すこと（references/records.md の「判断待ち」）が、これに当たる。`decision resolve` は、両方を同じ書き込みで行う。`log` と手の編集に分けると、行を足した後で止まったときに、次に読んだAIが同じ決定をもう一度記録する。
 
 | すること | コマンド |
 | --- | --- |
@@ -78,6 +79,12 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 | `Log` に行を足す | `tkn-action-note log "<パス>" --note-id <noteId> --kind DONE --actor "<AI名>" --text "<結論>" --basis "<根拠>"`（`--kind` は `DECIDED`・`DONE`・`CHECKED`。`--date` で日付を指定できる） |
 | 現在地を直す | `tkn-action-note set "<パス>" --note-id <noteId> --next-by user --next-step "<求めること>"`（未設定にするときは、値を空文字にする） |
 | `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（変えた場所の記録の行も、同じ書き込みで足される） |
+| 判断待ちに項目を足す | `tkn-action-note decision add "<パス>" --note-id <noteId> --question "<問い>" --recommend "<推奨案>" --reason "<理由>" --details "<リンク>"`（小見出しがなければ作り、`nextBy: user` と `nextStep` も同じ書き込みで合わせる） |
+| 決まった判断待ちを記録する | `tkn-action-note decision resolve "<パス>" --note-id <noteId> --item "<問いの一部>" --text "<結論>" --basis "<根拠>"`（項目を消し、`DECIDED (user)` の行を足す。判断待ちが残らないときは、次の状態を `--next-by`・`--next-step` で渡す。待つものがなければ `--next-by=`） |
+| 自分の提案を取り下げる | `tkn-action-note decision withdraw "<パス>" --note-id <noteId> --item "<問いの一部>" --actor "<AI名>" --text "<取り下げたことと理由>" --basis "<根拠>"`（項目を消し、`DONE` の行を足す。`--next-by` は `resolve` と同じ） |
+| 終えた作業にチェックを付ける | `tkn-action-note task check "<パス>" --note-id <noteId> --item "<作業の一部>" --actor "<AI名>" --basis "<根拠>"`（終えた日と `DONE` の行も足す。終えた日が今日でなければ `--done YYYY-MM-DD`、分からなければ `--done=`。結論は `--text` で変えられる） |
+| ノートの形を検査する | `tkn-action-note validate "<パス>" --json`（`issues` に、行と理由が出る。違いがあっても終了コードは0。古いActionの違いを、検査だけを理由に直さない） |
+| 本人が確かめる差分を出す | `tkn-action-note review-diff "<パス>" --json`（`baseline` は、最後に `accepted` だったcommitとそのときのパス。`null` なら基準がない。references/records.md の「本人が確かめる差分」） |
 | 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所そのものを、CLIの設定のほかで決めたとき（上の `--dir` の決まり）と、置き場所の指示書が設定と違うフォルダの分け方を決めているときは、作るフォルダそのもの（年や月のフォルダまで）を `--dir` で渡す。`--dir` を渡すと、設定のフォルダの分け方は使われない。置き場所の指示書が、設定と違うファイル名の形を決めているときは、`--file-name-prefix` でも渡す。） |
 
 ## 探して読む
@@ -105,7 +112,7 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 2. 下書きを、この実行だけの一時フォルダ（アプリが指定するscratchのフォルダ、なければOS標準一時領域）に書く。
    - 置き場所が、Frontmatterの項目を足している・外していることがある。CLIがあれば、`where --json` の `frontmatter.fields`（その置き場所の項目の並び）で確かめる。CLIがなければ、置き場所の指示書と、既にあるActionの項目で確かめ、スクリプトの `--extra-field`・`--omit-field` で同じ形にする。
    - `meta.json`：Frontmatterのうち、スクリプトが入れない項目。`generator` は必須。値のある項目だけを書く（`description`・`tags`・`priority`・`status`・`nextBy`・`nextStep`・`started`・`dueDate`・`actions`・`repositories`、置き場所が足した項目）。置き場所が外した項目は書かない。
-   - `body.md`：本文（Frontmatterと `# タイトル` なし）。本文のひな形を写して書き始める。ひな形は、置き場所が決めていればそのファイル（CLIがあれば `where --json` の `body_template`。なければ、置き場所の指示書が示すファイル）、決めていなければ [templates/body.md](templates/body.md)（任意の見出し・ラベル・案内文までそろえたフルセット）である。要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
+   - `body.md`：本文（Frontmatterと `# タイトル` なし）。本文のひな形を写して書き始める。ひな形は、置き場所が決めていればそのファイル（CLIがあれば `where --json` の `body_template`。なければ、置き場所の指示書が示すファイル）、決めていなければ [templates/body.md](templates/body.md)、英語のActionなら [templates/body.en.md](templates/body.en.md)（任意の見出し・ラベル・案内文までそろえたフルセット）である。要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
 3. スクリプトをdry-runで流し、作るパス・`errors` を確かめる。
 
     ```powershell
@@ -126,6 +133,7 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 | `--title` | なし（必須） | Actionの題（日付なし）。ファイル名は `<作った日> <題>.md` になる（`--file-name-prefix` で変えられる） |
 | `--body` | 本文のひな形（`templates/body.md`） | 本文のMarkdown |
 | `--created` | 今の時刻 | `created`・`updated` の日時（`2026-12-09T08:00:00+09:00` の形） |
+| `--language` | `ja` | 同梱のひな形の言語（`ja` は `templates/body.md`、`en` は `templates/body.en.md`）。`--body` も `--body-template` もないときに使う。CLIは、省くと設定の `language` を使う |
 | `--body-template` | 同梱のひな形 | 置き場所が決める、本文のひな形のファイル。`--body` がないときに使う。CLIは、省くと設定の `body_template` を使う |
 | `--extra-field`（複数可） | なし | 置き場所が足す項目。`NAME:TYPE[:AFTER]` の形で、`TYPE` は `list` か `string`、`AFTER` は直前に置く項目（省くと `generator` の前）。足した項目は `meta.json` に書ける。CLIは、省くと設定の `frontmatter.extra_fields` を使う |
 | `--omit-field`（複数可） | なし | 置き場所が使わない項目（`description`・`tags`・`priority`・`started`・`dueDate`・`actions` のどれか）。外した項目は、ノートに書かれず、`meta.json` にも書けない。CLIは、省くと設定の `frontmatter.omit_fields` を使う |

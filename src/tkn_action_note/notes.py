@@ -25,7 +25,10 @@ class Note:
 
     @classmethod
     def read(cls, path: Path):
-        raw = path.read_bytes()
+        return cls.parse(path, path.read_bytes())
+
+    @classmethod
+    def parse(cls, path: Path, raw: bytes):
         text = raw.decode("utf-8")
         opening = DELIMITER.match(text.removeprefix("\ufeff"))
         if not opening:

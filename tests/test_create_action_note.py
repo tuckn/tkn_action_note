@@ -99,8 +99,18 @@ class CreateActionNoteTest(unittest.TestCase):
         self.assertTrue(result["content"].endswith("---\n\n" + template))
         self.assertNotIn("Action Note Spec", template)
 
-    def test_the_body_template_is_the_full_set(self):
-        text = (SKILL / "templates" / "body.md").read_text(encoding="utf-8")
+    def test_the_body_templates_are_the_full_set(self):
+        for name in ("body.md", "body.en.md"):
+            with self.subTest(name=name):
+                self.check_body_template((SKILL / "templates" / name).read_text(encoding="utf-8"))
+
+    def test_the_language_chooses_the_body_template(self):
+        for args, name in (((), "body.md"), (("--language", "ja"), "body.md"), (("--language", "en"), "body.en.md")):
+            code, result = self.run_script(META, None, *args)
+            self.assertEqual(code, 0)
+            self.assertIn((SKILL / "templates" / name).read_text(encoding="utf-8").strip(), result["content"])
+
+    def check_body_template(self, text):
         for fence in ("```", "~~~"):
             self.assertNotIn(fence, text)  # no code fence that would hide the headings
         guide = re.compile(r"\{\{[^{}]*\S[^{}]*\}\}")
@@ -157,19 +167,24 @@ class CreateActionNoteTest(unittest.TestCase):
         for name in ("action-format.md", "records.md", "unattended.md"):
             self.assertIn(f"references/{name}", targets)
 
-    def test_what_the_agents_read_does_not_name_the_authors_own_environment(self):
-        # The Skill is to be used in any folder by anyone: the author's Vault, repositories and other
-        # Skills are named only in the Skill's README.md, which is not deployed.
-        read = [SKILL / "SKILL.md", *(SKILL / "references").glob("*.md"), *(SKILL / "templates").glob("*"),
-                *(SKILL / "scripts").glob("*.py")]
-        self.assertGreaterEqual(len(read), 6)
-        for doc in read:
+    def test_no_tracked_text_names_the_authors_own_environment(self):
+        # This repository is public and its Skill is to be used in any folder by anyone. The author's
+        # other tools share a prefix; only this tool, its package and its settings folder may use it.
+        root = SKILL.parents[1]
+        docs = [p for p in root.glob("*.md")] + [root / "pyproject.toml"]
+        for folder in ("skills", "src", "tests"):
+            docs += [p for p in (root / folder).rglob("*") if p.suffix in (".md", ".py", ".yaml")]
+        self.assertGreaterEqual(len(docs), 20)
+        prefix = "tk" + "n"
+        own = re.compile(rf"{prefix}([-_]action[-_]note|/action_note)|\.{prefix}\b|{prefix} action note", re.IGNORECASE)
+        for doc in docs:
+            text = own.sub("", doc.read_text(encoding="utf-8"))
+            named = [line[:120] for line in text.splitlines() if prefix in line.lower()]
+            self.assertEqual(named, [], f"{doc.name} names another tool of the author")
+        # What an agent follows does not assume one kind of place either.
+        for doc in [SKILL / "SKILL.md", *(SKILL / "references").glob("*.md"), *(SKILL / "templates").glob("*")]:
             text = doc.read_text(encoding="utf-8")
-            # The name of this tool and of its own settings folder are not the author's environment.
-            for own in ("tkn-action-note", "tkn_action_note", ".tkn/action_note"):
-                text = text.replace(own, "")
-            for name in ("TknVault", "Vault", "tkn", "Tkn", "TknFHS", "Action Note Spec", "共通規約",
-                         "search-genai-chats", "create-ai-answer-note", "format-action-note"):
+            for name in ("Vault", "Action Note Spec", "共通規約"):
                 self.assertNotIn(name, text, f"{doc.name} names {name}")
 
     def test_the_skill_declares_a_cli_version_range_that_holds_this_cli(self):

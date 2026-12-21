@@ -13,7 +13,7 @@ It never overwrites a file. Without --write it only prints what it would create.
 Usage:
     uv run create_note.py --dir <folder> --meta <meta.json> --title "<title>"
         [--body <body.md>] [--created <YYYY-MM-DDTHH:MM:SS+09:00>]
-        [--file-name-prefix <pattern>] [--body-template <body.md>]
+        [--file-name-prefix <pattern>] [--body-template <body.md>] [--language ja|en]
         [--extra-field NAME:TYPE[:AFTER]]... [--omit-field NAME]...
         [--write] [--report <report.json>]
 
@@ -37,11 +37,13 @@ MAX_FILE_NAME_BYTES = 200
 MAX_TAGS = 5
 HERE = Path(__file__).resolve().parent
 if HERE.name == "scripts":  # standalone Skill
-    TEMPLATE = HERE.parent / "templates" / "body.md"
+    TEMPLATES = HERE.parent / "templates"
 elif HERE.parent.name == "src":  # source checkout / editable installation
-    TEMPLATE = HERE.parents[1] / "skills" / "create-action-note" / "templates" / "body.md"
+    TEMPLATES = HERE.parents[1] / "skills" / "create-action-note" / "templates"
 else:  # wheel
-    TEMPLATE = HERE / "resources" / "body.md"
+    TEMPLATES = HERE / "resources"
+# language of the guide text in the body template -> file
+TEMPLATE_FILES = {"ja": TEMPLATES / "body.md", "en": TEMPLATES / "body.en.md"}
 STATUSES = ("NotStarted", "Waiting", "InProgress", "OnHold", "Completed", "Done", "Closed")
 PRIORITIES = ("P0: Critical", "P1: High", "P2: Medium", "P3: Low", "P4: Optional")
 NEXT_BY = ("user", "ai")
@@ -335,7 +337,8 @@ def build(args: argparse.Namespace) -> tuple[dict, str | None]:
         shape = Shape()
     fields = check_meta(meta, errors, shape)
 
-    body_path = Path(args.body or getattr(args, "body_template", None) or TEMPLATE)
+    body_path = Path(args.body or getattr(args, "body_template", None)
+                     or TEMPLATE_FILES[getattr(args, "language", None) or "ja"])
     try:
         body = check_body(read_text(body_path), errors)
     except (OSError, ValueError) as exc:  # ValueError: not UTF-8
@@ -388,6 +391,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--body", help="Markdown body without frontmatter; default is the body template")
     parser.add_argument("--body-template", help="the body template of this place, used when --body is not given; "
                         "default is the template next to this script")
+    parser.add_argument("--language", choices=tuple(TEMPLATE_FILES),
+                        help="language of the body template next to this script, used when neither --body nor "
+                        "--body-template is given (default: ja)")
     parser.add_argument("--extra-field", action="append", metavar="NAME:TYPE[:AFTER]",
                         help="a field of this place to add to the frontmatter and to allow in --meta: TYPE is "
                         "list or string, AFTER the field it follows (default: before generator); may be repeated")

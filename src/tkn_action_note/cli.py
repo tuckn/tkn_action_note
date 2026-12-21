@@ -8,9 +8,10 @@ from importlib.metadata import version
 from pathlib import Path
 from uuid import UUID
 
-from . import config, console, create_note, editing, migration, search
+from . import config, console, create_note, editing, migration, review, search, validation
 from .markdown import Body
 from .storage import diff
+from .wording import WORDINGS, wording
 
 HELP = "結果は標準出力に一覧（--json で JSON）、ログは標準エラーに表示。成功は0、停止は2。"
 PREVIEW = "ローカルの入力を読み差分だけ表示。通信・課金・レポートを含む書き込みなし"
@@ -83,13 +84,42 @@ def parser():
     change.add_argument("--next-by", choices=(*create_note.NEXT_BY, ""), help="空なら解除")
     change.add_argument("--next-step", help="次の作業。空なら解除")
     change.add_argument("--completed", help="終了時の日付か日時（未設定なら既定は現在）")
-    for sub in (find, show, log, change):
+    decision = add("decision", "判断待ちの項目を管理").add_subparsers(dest="operation", required=True)
+    ask = add("add", "判断待ちに項目を足し、nextBy・nextStep を合わせる", group=decision, write=True)
+    ask.add_argument("--question", required=True, help="問い")
+    ask.add_argument("--recommend", required=True, help="推奨案")
+    ask.add_argument("--reason", required=True, help="推奨する理由")
+    ask.add_argument("--details", required=True, help="詳細へのリンク")
+    resolve = add("resolve", "決まった項目を消し、同時に DECIDED の行を記録", group=decision, write=True)
+    withdraw = add("withdraw", "取り下げる項目を消し、同時に DONE の行を記録", group=decision, write=True)
+    for sub in (ask, resolve, withdraw):
+        sub.add_argument("--next-step", help="次の作業（判断待ちが残るときの既定は、件数と1件目の問い）")
+    for sub in (resolve, withdraw):
+        sub.add_argument("--next-by", choices=(*create_note.NEXT_BY, ""),
+                         help="判断待ちが残らないときは必須。待つものがなければ空")
+        sub.add_argument("--text", required=True, help="結論")
+    task = add("task", "作業の項目を管理").add_subparsers(dest="operation", required=True)
+    tick = add("check", "作業にチェックと終えた日を付け、同時に DONE の行を記録", group=task, write=True)
+    tick.add_argument("--done", help="終えた日 YYYY-MM-DD（既定は今日。不明なら空）")
+    tick.add_argument("--text", help="結論（既定は、チェックを付けた作業の名前）")
+    for sub in (resolve, withdraw, tick):
+        sub.add_argument("--item", required=True, help="項目の文、または1件に決まるその一部")
+    validate = add("validate", "ノートの形を検査。書き込みなし。違いがあっても終了コードは0")
+    since = add("review-diff", "最後に accepted だったcommitからの差分をGitの履歴から表示。書き込みなし")
+
+    for sub in (find, show, log, change, ask, resolve, withdraw, tick, validate, since):
         sub.add_argument("--note-id", type=UUID, help="ノートのUUID")
         if sub != find:
             sub.add_argument("note", nargs="?", help="ノートのパス（--note-id で省略可）")
-        if sub in (log, change):
-            sub.add_argument("--actor", required=sub == log, help="記録の主体（状態変更時も必須）")
-            sub.add_argument("--basis", required=sub == log, help="根拠（状態変更時も必須）")
+        if sub in (log, change, withdraw, tick):
+            needed = sub != change
+            sub.add_argument("--actor", required=needed, help="記録の主体（状態変更時も必須）")
+            sub.add_argument("--basis", required=needed, help="根拠（状態変更時も必須）")
+        if sub in (log, change, ask, resolve, withdraw, tick):
+            sub.add_argument("--language", choices=tuple(WORDINGS),
+                             help="書く行の言語（既定は、最新の記録の行、設定の language、ja の順）")
+    resolve.add_argument("--actor", default="user", help="user（既定）か user, via <処理名>")
+    resolve.add_argument("--basis", required=True, help="根拠")
     return root
 
 
@@ -106,6 +136,7 @@ def new(args, settings: config.Settings) -> dict:
         args.file_name_prefix = settings.file_name_prefix
     if args.body_template is None and settings.body_template:
         args.body_template = str(settings.body_template)
+    args.language = args.language or wording(settings.language).code
     if not args.standard_fields:  # with it, only the fields named in this run change the usual ones
         if args.extra_field is None:
             args.extra_field = settings.extra_fields
@@ -172,12 +203,30 @@ def execute(args, log):
         if args.log_lines < 0:
             raise ValueError("--log-lines は0以上にしてください")
         return {**note.summary(), **Body(note.body).show(args.log_lines)}
+    if command == "validate":
+        return validation.validate(note)
+    if command == "review-diff":
+        return review.since_accepted(note)
+    chosen = wording(args.language) if args.language else Body(note.body).wording()
     options = {
         "now": editing.timestamp(),
         "dry_run": args.dry_run,
-        "actor": args.actor,
-        "basis": args.basis,
+        "words": chosen or wording(settings.language),
     }
+    if command == "decision" and args.operation == "add":
+        return editing.add_decision(
+            note, **options, question=args.question, recommend=args.recommend,
+            reason=args.reason, details=args.details, next_step=args.next_step,
+        )
+    options.update(actor=args.actor, basis=args.basis)
+    if command == "decision":
+        return editing.close_decision(
+            note, **options, item=args.item, text=args.text,
+            kind="DECIDED" if args.operation == "resolve" else "DONE",
+            next_by=args.next_by, next_step=args.next_step,
+        )
+    if command == "task":
+        return editing.check_task(note, **options, item=args.item, done=args.done, text=args.text)
     if command == "log":
         return editing.update(note, **options, kind=args.kind, text=args.text, date=args.date)
     return editing.update(

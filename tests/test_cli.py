@@ -70,7 +70,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.7.0", self.run_cli("--version").stdout)
+        self.assertIn("0.8.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -643,7 +643,7 @@ places:
                 self.assertEqual(result["config_errors"], [{
                     "path": str(self.user), "schema_version": value.strip('"') if value else None,
                     "code": "schema_version_" + code, "supported_schema_versions": ">=1.0.0,<2.1.0"}])
-        self.assertIn("0.7.0", self.run_cli("--version").stdout)
+        self.assertIn("0.8.0", self.run_cli("--version").stdout)
         for args in [("where",), ("find",), NEW, ("show", "a"), ("log", "a", *LOG),
                      ("set", "a"), ("config", "migrate")]:
             self.assertEqual(self.cli(*args, code=2)["config_errors"], result["config_errors"])
@@ -771,6 +771,40 @@ places:
         self.assertEqual(self.cli("find", "--open")["count"], 0)
         self.cli("set", path, "--next-by", "ai", code=2)
         self.cli(*NEW, "--write", code=2)
+
+    def test_language_of_the_place_and_of_the_note(self):
+        self.user.parent.mkdir(parents=True)
+        self.user.write_bytes((CURRENT + "places:\n  a:\n    actions_dir: notes\n    language: en\n").encode())
+        path = self.cwd / self.cli(*NEW, "--write")["path"]
+        self.assertIn("Why take this on?", path.read_text(encoding="utf-8"))
+        self.assertIn("なぜ取り組むのか", self.cli(*NEW, "--title", "別", "--language", "ja")["content"])
+        self.assertIn(". Basis: ", self.cli("log", path, *LOG)["record"])
+        self.assertIn("。根拠: ", self.cli("log", path, *LOG, "--language", "ja")["record"])
+        # The newest record decides, not the setting.
+        self.assertIn("。根拠: ", self.cli("set", path, "--status", "OnHold", *REASON)["record"])
+
+    def test_decisions_tasks_and_reading_commands(self):
+        (self.cwd / "body.md").write_bytes("## 3. Gaps & Actions\n\n- [ ] 作業\n".encode())
+        path = self.cwd / self.cli(*NEW, "--dir", ".", "--body", "body.md", "--write")["path"]
+        ask = ("decision", "add", path, "--question", "公開するか", "--recommend", "する",
+               "--reason", "準備ができた", "--details", "試験")
+        before = snapshot(self.root)
+        self.assertIn("+- [ ] 公開するか", self.cli(*ask, "--dry-run")["diff"])
+        self.assertEqual(self.cli("validate", path)["count"], 0)
+        self.cli("review-diff", path, code=2)  # not in a Git repository
+        self.assertEqual(snapshot(self.root), before)
+        self.cli(*ask)
+        self.assertEqual(self.cli("show", path)["decisions"]["unchecked"], ["公開するか"])
+        close = ("--item", "公開", "--text", "公開する", "--basis", "試験 1")
+        self.cli("decision", "resolve", path, *close, code=2)
+        self.cli("decision", "withdraw", path, *close, "--next-by=", code=2)  # who withdraws it?
+        self.cli("decision", "resolve", path, *close, "--next-by=")
+        self.cli("task", "check", path, "--item", "作業", "--done", "2026-01-02", *REASON)
+        show = self.cli("show", path)
+        self.assertEqual((show["decisions"]["unchecked"], show["tasks"], show["nextBy"]), ([], [], None))
+        self.assertIn("- DECIDED (user): 公開する。根拠: 試験 1", [row["line"] for row in show["log"]])
+        self.assertIn("- [x] 作業 ✅ 2026-01-02\n", path.read_text(encoding="utf-8"))
+        self.assertEqual(self.cli("validate", path)["count"], 0)
 
     def test_dry_run_and_report(self):
         args = (*NEW, "--dir", "direct", "--write", "--report", "out/result.json")

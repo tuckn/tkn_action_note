@@ -18,14 +18,16 @@ AIエージェント用の[Skillだけを使う](#skillだけを使う)ことも
 
 ### インストールする
 
-Python 3.11以上とuvを使います。Windowsを主な対象としています。ターミナルで、このリポジトリを取得したフォルダに移り、次を実行します。
+Python 3.11以上とuvを使います。Windowsを主な対象としています。ターミナルで次を実行します。
 
 ```shell
-uv tool install .
+uv tool install git+https://github.com/tuckn/tkn_action_note
 ```
 
+取得したリポジトリから入れるときは、そのフォルダの直下で `uv tool install .` を実行します。
+
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.7.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.8.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -34,7 +36,7 @@ tkn-action-note --help
 
 ### 置き場所を決める
 
-`config init`・`config migrate`・`log`・`set` は実行すると書き込みます。`--dry-run` を付ければ差分だけ確認できます。
+`config init`・`config migrate`・`log`・`set`・`decision`・`task check` は実行すると書き込みます。`--dry-run` を付ければ差分だけ確認できます。
 **`new` でノートを作るときは `--write` が必要です。** `--report` を指定した場合、レポートは `--write` がなくても保存します。`--dry-run` があればどちらも書きません。
 
 ```shell
@@ -110,6 +112,10 @@ tkn-action-note show "<パス>" --log-lines 1
 | [現在地を読む](#現在地を読む) | `show <ノート>` | なし |
 | [記録を足す](#記録を足す) | `log <ノート>` | 記録を1行追加 |
 | [状態を変える](#状態を変える) | `set <ノート>` | 状態や次の作業を更新し、必要な場合は記録も追加 |
+| [判断待ちを足す・決める・取り下げる](#判断待ちを扱う) | `decision add`・`decision resolve`・`decision withdraw` | 項目と次の作業を更新。決めた・取り下げたときは記録も追加 |
+| [作業にチェックを付ける](#作業にチェックを付ける) | `task check <ノート>` | チェックと終えた日を付け、記録を追加 |
+| [形を検査する](#形を検査する) | `validate <ノート>` | なし |
+| [確かめた後の差分を見る](#確かめた後の差分を見る) | `review-diff <ノート>` | なし |
 
 ### 共通の出力と安全条件
 
@@ -167,7 +173,7 @@ tkn-action-note where --config ./other.yaml
 | `actions_dir` | 未設定。空欄・`null` で解除できます。空文字は不可。`~` はホーム、相対パスは実行したフォルダが基準です。Windowsの例は `'C:\path\to\actions'` です |
 | `file_name_prefix` | `"yyyyMMdd "`。`new` が作るファイル名の、題の前の部分です。下の日付の形で書きます。空欄・`null` は既定値に戻します。`new --file-name-prefix` で、その回だけ変えられます |
 | `folder_pattern` | 未設定（置き場所の直下）。`new` が、置き場所の下に作るフォルダです。`/` で区切り、下の日付の形で書きます（`"yyyy"` は `2026/`、`"yyyy/MM"` は `2026/12/`）。検索範囲には影響しません |
-| `language` | 未設定。Actionに書く文章の言語の符号です（`ja`・`en`・`pt-BR` など）。CLIは値を変えずに `where`・`config list` に出すだけで、AIエージェントがSkillの手順で読み、その言語で書きます。置き場所の指示書が言語を決めていれば、そちらが先です。未設定なら、会話の言語で書きます。CLIが書く行（`log` の「根拠:」、`set` が足す記録の行）と、同梱のひな形の案内文は、今は日本語です |
+| `language` | 未設定。Actionに書く文章の言語の符号です（`ja`・`en`・`pt-BR` など）。CLIは値を変えずに `where`・`config list` に出すだけで、AIエージェントがSkillの手順で読み、その言語で書きます。置き場所の指示書が言語を決めていれば、そちらが先です。未設定なら、会話の言語で書きます。CLIが書く行と同梱のひな形も、この値で変わります（[言語](#言語)） |
 | `body_template` | 未設定（同梱のひな形）。`new` が `--body` のないときに使う、本文のひな形のファイルです。`~` はホーム、相対パスは実行したフォルダが基準です。ファイルがなければ、作るときに止まります |
 | `frontmatter` | 両方とも空の一覧。`extra_fields`（足す項目）と `omit_fields`（外す項目）を書きます。下の「Frontmatterの項目を足す・外す」を見てください |
 
@@ -351,14 +357,67 @@ tkn-action-note set "<パス>" --status Completed --completed 2026-12-10 --actor
 - `Completed`・`Done`・`Closed` にすると次の作業を解除します。終了した状態で次の作業を指定すると止まります。
 - 終了時には既存の `completed` を優先し、未設定なら `--completed` の日付か時差付き日時、省略時は現在日時を入れます。未終了に戻すと `completed` を解除します。
 
+### 判断待ちを扱う
+
+利用者の判断が要る提案は、`Gaps & Actions` の末尾の小見出し「判断待ち」に置きます。
+
+```shell
+tkn-action-note decision add "<パス>" --question "公開するか" --recommend "公開する" --reason "準備ができた" --details "試験記録 123"
+tkn-action-note decision resolve "<パス>" --item "公開するか" --text "公開する" --basis "会話 124" --next-by ai --next-step "公開の操作をする"
+tkn-action-note decision withdraw "<パス>" --item "名前を変えるか" --actor Example --text "名前を変える案を取り下げた" --basis "会話 125" --next-by=
+```
+
+- `add` は項目を足し、小見出しがなければ作ります。同じ書き込みで `nextBy` を `user`、`nextStep` を `判断待ち1件：公開するか` の形にします。`--next-step` で文を変えられます。
+- `resolve` は項目を消して `DECIDED (user)` の行を足します。`withdraw` は項目を消して `DONE` の行を足します。どちらも1回の書き込みなので、片方だけが残ることはありません。項目がなくなった小見出しも消します。
+- `--item` は項目の文か、その一部です。1件に決まらなければ書かずに止まります。
+- 判断待ちが残る間、`nextBy` は `user` のままです。残らないときは次の状態を `--next-by` と `--next-step` で指定します。待つものがなければ `--next-by=` とします。
+
+### 作業にチェックを付ける
+
+```shell
+tkn-action-note task check "<パス>" --item "手順を試す" --actor Example --basis "試験記録 126"
+```
+
+未チェックの作業1件に `✅ YYYY-MM-DD`（終えた日。既定は今日）を付け、`DONE` の行を足します。`--done` で日付を指定でき、分からなければ `--done=` で省けます。行の結論は `--text` で変えられます。判断待ちの項目には使えません。
+
+### 形を検査する
+
+```shell
+tkn-action-note validate "<パス>" --json
+```
+
+Frontmatterの項目と値、区分の順番、記録の行の形、判断待ちと `nextBy` の食い違い、残っているひな形の案内文などを調べます。`issues` に `code`・`line`・`message`、`count` に件数が入ります。違いが見つかっても終了コードは0です。文章の内容は判断しません。以前の形のActionでは、多くの違いが出ることがあります。
+
+### 確かめた後の差分を見る
+
+```shell
+tkn-action-note review-diff "<パス>"
+```
+
+ノートをGitで管理しているとき、最後に `reviewStatus` が `accepted` だったcommitと今のファイルを比べます。途中でファイル名が変わっていても辿ります。`baseline` は基準のcommitとそのときのパスで、見つからなければ `null` です。`uncommitted` は未commitの変更の有無です。Gitの履歴は読むだけです。
+
+### 言語
+
+CLIがノートに書く行と、同梱の本文のひな形は、日本語と英語に対応しています。
+
+| | 日本語 | 英語 |
+| --- | --- | --- |
+| 記録の行 | `- DONE (Example): 試した。根拠: 試験 1` | `- DONE (Example): Tried it. Basis: test 1` |
+| 判断待ちの小見出し | `### 判断待ち` | `### Pending decisions` |
+| 本文のひな形 | [body.md](skills/create-action-note/templates/body.md) | [body.en.md](skills/create-action-note/templates/body.en.md) |
+
+- `new` は、`--language`、設定の `language`、日本語の順に決めます。ほかのコマンドは、`--language`、ノートの最新の記録の行、設定の `language`、日本語の順です。
+- 設定の `language` が `ja` でも `en` でもない言語（`fr` など）のときは、英語で書きます。
+- 読むときは、設定によらず両方の形を扱います。コマンドの説明とエラーは日本語です。
+
 ### 書き込みの保護と制限
 
-`log` と `set` は変更時に `updated` を更新し、`reviewStatus` を `unreviewed` にします。`draft` は維持します。`record` には追加する行、`written` には書き込みの有無が入ります。
+`log`・`set`・`decision`・`task check` は変更時に `updated` を更新し、`reviewStatus` を `unreviewed` にします。`draft` は維持します。`record` には追加する行、`written` には書き込みの有無が入ります。
 
 他の編集ツールによる書式を残すため、YAMLは項目の位置と値を読むために使い、対象の行だけを差し替えます。UTF-8のBOM、LF・CRLF、末尾改行の有無を保ちます。対象が複数行にまたがるなど、変更位置が曖昧な場合は止まります。
 同じフォルダで一時ファイルを完成させ、元の内容を再照合した直後に置き換えます。競合で止まったら、最新のノートを読み直し、差分を確認してください。エディターをロックする機能はありません。
 
-Gitの履歴や未コミットの変更の確認、判断待ちの削除、本人がその場にいない処理での差分案の作成はCLIの対象外です。AIの編集範囲と根拠の書き方は[記録の決まり](skills/create-action-note/references/records.md)に従います。
+作業の追加や文の書き換えなどの本文の直しと、本人がその場にいない処理での差分案の作成は、CLIの対象外です。AIの編集範囲と根拠の書き方は[記録の決まり](skills/create-action-note/references/records.md)に従います。
 
 ## Skillだけを使う
 
@@ -369,14 +428,14 @@ Skillは、指示書に何も書かなくても動きます。いつActionを探
 
 エージェントは、依頼がSkillの説明に合うと判断したときにSkillを読みます。作業のたびに必ず使わせたいときは、エージェントの指示書に「まとまった作業では、Skill `create-action-note` でActionを探して記録する」と1行書くと、確実になります。
 
-作者の環境では `tkn-agent-harness` の `tools/deploy.py` が各エージェントへ配ります。正本の修正は配り直すまで配布先に反映されません。
+写したSkillは自動では更新されません。このリポジトリを更新したら、CLIとSkillの両方を新しくしてください。
 
 ## 更新と開発
 
-取得したリポジトリを更新後、直下でCLIを入れ直します。既存ノートの一括移行は不要です。
+CLIを入れ直します。既存ノートの一括移行は不要です。
 
 ```shell
-uv tool install . --reinstall
+uv tool install git+https://github.com/tuckn/tkn_action_note --reinstall
 tkn-action-note --version
 ```
 
@@ -384,10 +443,10 @@ tkn-action-note --version
 
 | パス | 内容 |
 | --- | --- |
-| [src/tkn_action_note/](src/tkn_action_note/) | CLI、設定、検索、MarkdownとFrontmatterの編集、ファイル操作。YAMLの読み書きにはPyYAMLを使用 |
+| [src/tkn_action_note/](src/tkn_action_note/) | CLI、設定、検索、MarkdownとFrontmatterの編集、検査、Gitの履歴との比較、ファイル操作。YAMLの読み書きにはPyYAMLを使用 |
 | [pyproject.toml](pyproject.toml)・[uv.lock](uv.lock) | コマンドの入口、依存関係と開発環境の固定 |
 | [skills/create-action-note/](skills/create-action-note/) | Skillの正本。[手順](skills/create-action-note/SKILL.md)、[ノートの形](skills/create-action-note/references/action-format.md)、本文のひな形、単独で動く作成スクリプト |
-| [SkillのREADME](skills/create-action-note/README.md) | 生い立ち、決まりの経緯、処理の流れの図、依存するもの |
+| [SkillのREADME](skills/create-action-note/README.md) | ねらい、決まりの理由、処理の流れの図、依存するもの |
 | [tests/](tests/) | 既存スクリプト、Skillのリンク、単体・CLI・一連の操作のテスト |
 | [CHANGELOG.md](CHANGELOG.md) | 変更の記録 |
 
@@ -403,13 +462,7 @@ uv build
 ```
 
 CLIのテストでは一時フォルダ内のホーム、作業フォルダ、架空のActionを使います。`config init` から作成・検索・読み取り・追記・状態更新までを確認します。
-`src/tkn_action_note/create_note.py` を直したらSkillの `scripts/create_note.py` にも写します。両者のバイト一致をテストします。本文はSkillの `templates/body.md` を正本とし、ビルド時にwheelの `resources/body.md` に収録します。配布物は `dist/` にできます。
-
-## これから
-
-- CLIを利用できる環境向けに、Skillの手順をCLIと `~/.tkn/action_note/` の設定に合わせます。
-- 作者の環境への依存をさらに減らします。SkillのREADMEにある経緯が残っています。
-- 現在は非公開です。準備ができたら公開します。
+`src/tkn_action_note/create_note.py` を直したらSkillの `scripts/create_note.py` にも写します。両者のバイト一致をテストします。本文はSkillの `templates/` を正本とし、ビルド時にwheelの `resources/` に収録します。配布物は `dist/` にできます。
 
 ## ライセンス
 
