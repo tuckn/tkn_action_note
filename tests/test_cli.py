@@ -70,7 +70,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.8.0", self.run_cli("--version").stdout)
+        self.assertIn("0.9.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -643,10 +643,42 @@ places:
                 self.assertEqual(result["config_errors"], [{
                     "path": str(self.user), "schema_version": value.strip('"') if value else None,
                     "code": "schema_version_" + code, "supported_schema_versions": ">=1.0.0,<2.1.0"}])
-        self.assertIn("0.8.0", self.run_cli("--version").stdout)
+        self.assertIn("0.9.0", self.run_cli("--version").stdout)
         for args in [("where",), ("find",), NEW, ("show", "a"), ("log", "a", *LOG),
                      ("set", "a"), ("config", "migrate")]:
             self.assertEqual(self.cli(*args, code=2)["config_errors"], result["config_errors"])
+
+    def test_unknown_keys_in_config_errors(self):
+        self.user.parent.mkdir(parents=True)
+        extra = self.root / "extra.yaml"
+        old = SCHEMA.replace("1.0.0", "1.4.0")
+        field = "{name: a, type: string, "
+        for text, key in [
+            (CURRENT + "other: 1\n", "other"),
+            (CURRENT + "actions_dir: notes\n", "actions_dir"),
+            (CURRENT + "places: {x: {other: 1}}\n", "places.x.other"),
+            (CURRENT + "places: {x: {year_folders: true}}\n", "places.x.year_folders"),
+            (CURRENT + "places: {x: {frontmatter: {other: 1}}}\n", "places.x.frontmatter.other"),
+            (CURRENT + "places: {x: {frontmatter: {extra_fields: [" + field + "other: 1}]}}}\n",
+             "places.x.frontmatter.extra_fields.other"),
+            (old + "other: 1\n", "other"),
+            (old + "frontmatter: {other: 1}\n", "frontmatter.other"),
+        ]:
+            with self.subTest(text=text):
+                extra.write_bytes(text.encode())
+                result = self.cli("where", "--config", extra, code=2)
+                self.assertEqual(len(result["errors"]), 1)
+                self.assertTrue(result["errors"][0].startswith(f"{extra}: 未知の設定項目です: {key}"))
+                self.assertEqual(result["config_errors"], [{
+                    "code": "unknown_key", "path": str(extra), "schema_version": text.split('"')[1],
+                    "supported_schema_versions": ">=1.0.0,<2.1.0", "key": key}])
+        self.user.write_bytes(text.encode())
+        for args in [("config", "list"), ("find",), NEW, ("log", "a", *LOG), ("config", "migrate")]:
+            error = self.cli(*args, code=2)["config_errors"][0]
+            self.assertEqual((error["code"], error["path"]), ("unknown_key", str(self.user)))
+        # Another mistake in a value the settings know is only in errors.
+        self.user.write_bytes((CURRENT + "places: {x: {language: [en]}}\n").encode())
+        self.assertNotIn("config_errors", self.cli("where", code=2))
 
     def test_migration(self):
         self.user.parent.mkdir(parents=True)

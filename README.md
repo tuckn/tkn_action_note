@@ -27,7 +27,7 @@ uv tool install git+https://github.com/tuckn/tkn_action_note
 取得したリポジトリから入れるときは、そのフォルダの直下で `uv tool install .` を実行します。
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.8.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.9.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -238,13 +238,14 @@ tkn-action-note config list --json
 
 `supported_schema_versions` は `">=1.0.0,<2.1.0"` です。1.x は 1.4.x で終了したため、1.5.0 以降の 1.x は受け付けません。2.0.x のパッチ版は読めます。
 
-設定を読むコマンドが版の誤りで止まると、終了コード2で、`--json` の `errors` に加えて `config_errors` の各要素に `code`・`path`・`schema_version`（値を読めなければ `null`）・`supported_schema_versions` が入ります。ほかの設定の誤りは `errors` で確認できます。`--version` と `config init` は設定を解析しません。
+設定を読むコマンドが版の誤りか未知の項目で止まると、終了コード2で、`--json` の `errors` に加えて `config_errors` の各要素に `code`・`path`・`schema_version`（値を読めなければ `null`）・`supported_schema_versions` が入ります。未知の項目のときは、項目の名前（例: `places.notes.colour`）が `key` にも入ります。最初に見つけた1つで止まります。ほかの設定の誤りは `errors` で確認できます。`--version` と `config init` は設定を解析しません。
 
 | `code` | 理由 |
 | --- | --- |
 | `schema_version_missing` | 版の項目がない |
 | `schema_version_invalid` | 引用符がない、数字が3要素でない、先頭に余分なゼロがあるなど |
 | `schema_version_unsupported` | 対応していない版 |
+| `unknown_key` | この版が知らない項目がある（書き間違い、新しい版の項目、2.0.0 でなくなった項目） |
 
 ### Frontmatterの項目を足す・外す
 

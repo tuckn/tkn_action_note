@@ -99,6 +99,14 @@ def place_value(name: str, node: yaml.Node):
     raise ValueError("folder_pattern は空欄か、日付の形の文字列にしてください（例: \"yyyy/MM\"）")
 
 
+class UnknownKey(ValueError):
+    """A setting this version does not know. validate() adds the file and its schema_version."""
+
+    def __init__(self, key: str, hint: str = ""):
+        super().__init__(f"未知の設定項目です: {key}{hint}")
+        self.key = key
+
+
 def pairs(node: yaml.Node, where: str) -> dict[str, yaml.Node]:
     if not isinstance(node, yaml.MappingNode):
         raise InvalidYaml(f"{where} はマッピングにしてください")
@@ -135,7 +143,7 @@ def frontmatter_items(node: yaml.Node, where: str) -> dict:
             for n, entry in enumerate(sequence(item, f"{where}.extra_fields"), 1):
                 field = pairs(entry, f"{where}.extra_fields の{n}番目")
                 if unknown := set(field) - {"name", "type", "after"}:
-                    raise ValueError(f"未知の設定項目です: {where}.extra_fields の {min(unknown)}")
+                    raise UnknownKey(f"{where}.extra_fields.{min(unknown)}")
                 if "name" not in field or "type" not in field:
                     raise ValueError(f"{where}.extra_fields の{n}番目に name と type を書いてください")
                 parts = [text_of(field[part], f"{where}.extra_fields の {part}")
@@ -149,7 +157,7 @@ def frontmatter_items(node: yaml.Node, where: str) -> dict:
                 text_of(entry, f"{where}.omit_fields") for entry in sequence(item, f"{where}.omit_fields")
             ]
         else:
-            raise ValueError(f"未知の設定項目です: {where}.{key}")
+            raise UnknownKey(f"{where}.{key}")
     for part in ("extra_fields", "omit_fields"):
         if part in values:
             check_shape(**{part: values[part]}, where=where)
@@ -169,9 +177,9 @@ def place_items(nodes: dict[str, yaml.Node], prefix: str = "", *, legacy: bool) 
     values = {}
     for key, node in nodes.items():
         if key == "year_folders" and not legacy:
-            raise ValueError(
-                f"未知の設定項目です: {prefix}{key}。folder_pattern を使ってください。"
-                "1.x の設定は config migrate で移せます"
+            raise UnknownKey(
+                f"{prefix}{key}",
+                "。folder_pattern を使ってください。1.x の設定は config migrate で移せます",
             )
         if key in SCALAR_KEYS or key == "year_folders":
             values[key] = place_value(key, node)
@@ -187,17 +195,23 @@ def place_items(nodes: dict[str, yaml.Node], prefix: str = "", *, legacy: bool) 
         elif key == "frontmatter":
             values.update(frontmatter_items(node, f"{prefix}frontmatter"))
         else:
-            raise ValueError(f"未知の設定項目です: {prefix}{key}")
+            raise UnknownKey(f"{prefix}{key}")
     return values
 
 
 class SchemaError(ValueError):
-    def __init__(self, path: Path | None, code: str, version: str | None, message: str):
+    """A file whose schema_version or keys this version cannot read; detail goes to config_errors."""
+
+    def __init__(
+        self, path: Path | None, code: str, version: str | None, message: str, key: str | None = None
+    ):
         super().__init__(f"{path}: {message}" if path else message)
         self.detail = {
             "code": code, "path": str(path) if path else None,
             "schema_version": version, "supported_schema_versions": SUPPORTED,
         }
+        if key is not None:
+            self.detail["key"] = key
 
 
 def schema_version(node: yaml.Node | None, path: Path | None) -> str:
@@ -270,14 +284,25 @@ def validate(text: str, path: Path | None = None) -> tuple[str, dict]:
         schema_version(None, path)
     entries = mapping(text)
     version = schema_version(entries.pop("schema_version", (None, None))[1], path)
-    legacy = version.startswith("1.")
+    try:
+        values = file_items(entries, legacy=version.startswith("1."))
+    except UnknownKey as exc:
+        raise SchemaError(path, "unknown_key", version, str(exc), exc.key) from exc
+    # The fields to add and to leave out may come from different files: merge() checks them
+    # together, once every file is read.
+    return version, values
+
+
+def file_items(entries: dict[str, tuple[yaml.ScalarNode, yaml.Node]], *, legacy: bool) -> dict:
+    """The checked, current-schema overrides from the top-level entries of one file."""
     values = {}
     for name, (_, node) in entries.items():
         if name in LEGACY_KEYS:
             if not legacy:
-                raise ValueError(
-                    f"未知の設定項目です: {name}。2.0.0 では places.<名前> の中に書いてください"
-                    "（year_folders は folder_pattern に変更）。1.x の設定は config migrate で移せます"
+                raise UnknownKey(
+                    name,
+                    "。2.0.0 では places.<名前> の中に書いてください"
+                    "（year_folders は folder_pattern に変更）。1.x の設定は config migrate で移せます",
                 )
             values.update(place_items({name: node}, legacy=True))
         elif name == "default_place":
@@ -297,19 +322,15 @@ def validate(text: str, path: Path | None = None) -> tuple[str, dict]:
                     places[place] = place_items(
                         pairs(items, f"places.{place}"), f"places.{place}.", legacy=legacy
                     )
-                except InvalidYaml:
+                except (InvalidYaml, UnknownKey):
                     raise
                 except ValueError as exc:
                     text = str(exc)
                     raise ValueError(text if f"places.{place}" in text else f"places.{place}: {text}") from exc
             values[name] = places
         else:
-            raise ValueError(f"未知の設定項目です: {name}")
-    if legacy:
-        values = migrate_v1(values)
-    # The fields to add and to leave out may come from different files: merge() checks them
-    # together, once every file is read.
-    return version, values
+            raise UnknownKey(name)
+    return migrate_v1(values) if legacy else values
 
 
 def subfolder(pattern: str, moment: datetime) -> Path:
