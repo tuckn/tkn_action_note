@@ -44,4 +44,4 @@
 
 ## 5. Log
 
-{{Add the records of decisions, work done and checks (DECIDED, DONE, CHECKED) under date headings (### YYYY-MM-DD). Mostly written by AI agents. The form of a line follows "Log" in the Skill create-action-note.}}
+{{Add the records of decisions, work done and checks (DECIDED, DONE, CHECKED) under date headings (### YYYY-MM-DD). Mostly written by AI agents. One line of work done per stretch of work; a decision says why in a few words. The form of a line follows "Log" in the Skill create-action-note.}}

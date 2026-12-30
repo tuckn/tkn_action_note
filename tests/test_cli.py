@@ -70,7 +70,7 @@ class CliTests(unittest.TestCase):
 
     def test_entry_point_and_output(self):
         self.assertIn("--json", self.run_cli("--help").stdout)
-        self.assertIn("0.9.0", self.run_cli("--version").stdout)
+        self.assertIn("0.10.0", self.run_cli("--version").stdout)
         proc = self.run_cli("config", "list")
         self.assertIn(f"user_config={self.user}", proc.stdout)
         self.assertIn("[INFO]", proc.stderr)
@@ -643,7 +643,7 @@ places:
                 self.assertEqual(result["config_errors"], [{
                     "path": str(self.user), "schema_version": value.strip('"') if value else None,
                     "code": "schema_version_" + code, "supported_schema_versions": ">=1.0.0,<2.1.0"}])
-        self.assertIn("0.9.0", self.run_cli("--version").stdout)
+        self.assertIn("0.10.0", self.run_cli("--version").stdout)
         for args in [("where",), ("find",), NEW, ("show", "a"), ("log", "a", *LOG),
                      ("set", "a"), ("config", "migrate")]:
             self.assertEqual(self.cli(*args, code=2)["config_errors"], result["config_errors"])
@@ -802,6 +802,8 @@ places:
         self.assertIn("DONE (Example)", show["log"][-1]["line"])
         self.assertEqual(self.cli("find", "--open")["count"], 0)
         self.cli("set", path, "--next-by", "ai", code=2)
+        again = self.cli("set", path, "--status", "Closed", *REASON, "--text", "やめた")
+        self.assertEqual(again["record"], "- DONE (Example): やめた。根拠: 試験 123")
         self.cli(*NEW, "--write", code=2)
 
     def test_language_of_the_place_and_of_the_note(self):
@@ -831,12 +833,26 @@ places:
         self.cli("decision", "resolve", path, *close, code=2)
         self.cli("decision", "withdraw", path, *close, "--next-by=", code=2)  # who withdraws it?
         self.cli("decision", "resolve", path, *close, "--next-by=")
-        self.cli("task", "check", path, "--item", "作業", "--done", "2026-01-02", *REASON)
+        tick = ("task", "check", path, "--item", "作業", "--done", "2026-01-02", *REASON)
+        self.cli(*tick, "--item", "作業", "--text", "終えた", code=2)  # the same task twice
+        self.cli(*tick, "--status", "Completed", "--text", "終えた", "--dry-run")
+        self.cli(*tick)
         show = self.cli("show", path)
         self.assertEqual((show["decisions"]["unchecked"], show["tasks"], show["nextBy"]), ([], [], None))
         self.assertIn("- DECIDED (user): 公開する。根拠: 試験 1", [row["line"] for row in show["log"]])
         self.assertIn("- [x] 作業 ✅ 2026-01-02\n", path.read_text(encoding="utf-8"))
         self.assertEqual(self.cli("validate", path)["count"], 0)
+
+    def test_check_several_tasks_and_finish(self):
+        (self.cwd / "body.md").write_bytes("## 3. Gaps & Actions\n\n- [ ] 甲\n- [ ] 乙\n".encode())
+        path = self.cwd / self.cli(*NEW, "--dir", ".", "--body", "body.md", "--write")["path"]
+        result = self.cli("task", "check", path, "--item", "甲", "--item", "乙", "--text", "甲乙を終えた",
+                          "--status", "Completed", "--completed", "2026-01-03", *REASON)
+        self.assertEqual(result["record"], "- DONE (Example): 甲乙を終えた。根拠: 試験 123")
+        show = self.cli("show", path)
+        self.assertEqual((show["status"], show["tasks"], show["nextBy"]), ("Completed", [], None))
+        self.assertEqual([row["line"] for row in show["log"]], [result["record"]])
+        self.assertIn('completed: "2026-01-03"', path.read_text(encoding="utf-8"))
 
     def test_dry_run_and_report(self):
         args = (*NEW, "--dir", "direct", "--write", "--report", "out/result.json")

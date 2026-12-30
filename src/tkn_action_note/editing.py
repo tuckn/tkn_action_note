@@ -52,7 +52,9 @@ def set_fields(
     completed=None,
     actor=None,
     basis=None,
+    text=None,
 ) -> tuple[dict, str | None]:
+    """The fields to change and their record: `text` when given, or a list of the changes."""
     wanted = {}
     if status is not None:
         wanted["status"] = status
@@ -84,7 +86,10 @@ def set_fields(
             words.change.format(key=key, old=note.get(key) or words.unset, new=value or words.unset)
             for key, value in changes.items()
         )
-        line = record("DONE", actor, words.changes.format(changes=described), basis, words)
+        text = words.changes.format(changes=described) if text is None else text
+        line = record("DONE", actor, text, basis, words)
+    elif text is not None:  # dropping the conclusion in silence would lose it
+        raise ValueError("--text で記録する状態の変更がありません。記録だけを足すには log を使ってください")
     return changes, line
 
 
@@ -140,7 +145,9 @@ def update(
     if kind:
         changes, line = {}, record(kind, actor, text, basis, words)
     else:
-        changes, line = set_fields(note, now, words=words, actor=actor, basis=basis, **fields)
+        changes, line = set_fields(
+            note, now, words=words, actor=actor, basis=basis, text=text, **fields
+        )
     return save(note, changes, note.body, line, day=day, now=now, dry_run=dry_run)
 
 
@@ -218,12 +225,26 @@ def close_decision(
     return save(note, changes, after, line, day=now[:10], now=now, dry_run=dry_run)
 
 
-def check_task(note: Note, *, words, now, dry_run, item, done, actor, text, basis) -> dict:
+def check_tasks(
+    note: Note, *, words, now, dry_run, items, done, actor, text, basis, status=None, completed=None
+) -> dict:
+    """Tick the tasks of one stretch of work, and set the status, under a single record."""
     body = Body(note.body)
-    task = body.find_item(one_line(item, "--item"), decision=False)
+    tasks = [body.find_item(one_line(item, "--item"), decision=False) for item in items]
+    if len({task.line for task in tasks}) != len(tasks):
+        raise ValueError("複数の --item が同じ作業に合います")
+    if not text and (len(tasks) > 1 or status is not None):
+        raise ValueError("複数の --item か --status を指定するときは、--text に結論を書いてください")
+    changes = {}
+    if status is not None or completed is not None:
+        changes, _ = set_fields(
+            note, now, words=words, status=status, completed=completed, actor=actor, basis=basis
+        )
     day = real_day(now[:10] if done is None else done, "--done") if done != "" else None
-    line = record("DONE", actor, text or words.checked.format(item=task.name), basis, words)
-    return save(note, {}, body.check(task, day), line, day=now[:10], now=now, dry_run=dry_run)
+    line = record("DONE", actor, text or words.checked.format(item=tasks[0].name), basis, words)
+    for task in tasks:
+        after = body.check(task, day)  # keeps the ticks of the tasks before it
+    return save(note, changes, after, line, day=now[:10], now=now, dry_run=dry_run)
 
 
 def timestamp() -> str:

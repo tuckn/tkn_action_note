@@ -178,25 +178,25 @@ class ChangeTests(unittest.TestCase):
         ):
             self.write(FRONT + body)
             with self.subTest(body=body), self.assertRaises(ValueError):
-                self.call("check_task", item=item, **done)
+                self.call("check_tasks", items=[item], **done)
             self.assertEqual(self.text(), FRONT + body)
 
         self.write(FRONT + BODY)
         for item, ok in (("作業A", True), ("作業A", False), ("作業AB ^b2", False), ("作業AB", True)):
             with self.subTest(item=item, ok=ok):
                 if ok:
-                    self.call("check_task", item=item, **done)
+                    self.call("check_tasks", items=[item], **done)
                 else:
                     with self.assertRaises(ValueError):
-                        self.call("check_task", item=item, **done)
+                        self.call("check_tasks", items=[item], **done)
         for code in ("~~~\n例\n~~~\n\n    - [ ] 例の作業\n", "---\n\n    - [ ] 例の作業\n",
                      "\n%%\n- [ ] 隠した作業\n%%\n"):
             self.write(FRONT + BODY.replace("- [x] 済み\n", code))
             self.assertEqual(len(Body(Note.read(self.path).body).items()), 2)
         self.write(FRONT + BODY.replace("作業A ^a1", "作業 ^a1").replace("作業AB", "作業 ^a10"))
-        self.call("check_task", item="作業 ^a1", **done)
+        self.call("check_tasks", items=["作業 ^a1"], **done)
         with self.assertRaises(ValueError):
-            self.call("check_task", item="作業 ^a1", **done)
+            self.call("check_tasks", items=["作業 ^a1"], **done)
 
     def test_a_decision_inside_an_obsidian_comment(self):
         part = "### 判断待ち\n\n%%\n- [ ] 隠した問い\n%%\n\n- [ ] 問い 100%% か\n\n"
@@ -242,10 +242,10 @@ class ChangeTests(unittest.TestCase):
 
     def test_check_a_task(self):
         done = {"actor": "Example", "text": None, "basis": "試験"}
-        self.call("check_task", item="作業A ^a1", done="2026-12-07", **{**done, "text": "Aを終えた"})
+        self.call("check_tasks", items=["作業A ^a1"], done="2026-12-07", **{**done, "text": "Aを終えた"})
         self.assertIn("- [x] 作業A ✅ 2026-12-07 ^a1\n  - 注記\n", self.text())
         self.assertIn("### 2026-12-09\n\n- DONE (Example): Aを終えた。根拠: 試験\n", self.text())
-        result = self.call("check_task", item="AB", done="", **done)
+        result = self.call("check_tasks", items=["AB"], done="", **done)
         self.assertIn("- [x] 作業AB\n", self.text())
         self.assertIn("「作業AB」にチェックを付けた。根拠: 試験", result["record"])
         self.assertEqual(Note.read(self.path).get("nextStep"), "試す")
@@ -254,10 +254,47 @@ class ChangeTests(unittest.TestCase):
         before = self.text()
         for item, day in (("作業", None), ("済み", None), ("公開", None), ("AB", "2026-02-30")):
             with self.subTest(item=item), self.assertRaises(ValueError):
-                self.call("check_task", item=item, done=day, **done)
+                self.call("check_tasks", items=[item], done=day, **done)
         self.assertEqual(self.text(), before)
-        self.call("check_task", item="AB", done=None, **done)
+        self.call("check_tasks", items=["AB"], done=None, **done)
         self.assertIn("- [x] 作業AB ✅ 2026-12-09\n", self.text())
+
+    def test_one_record_for_a_stretch_of_work(self):
+        self.write(FRONT + BODY)
+        records = self.text().count("\n- DONE (")
+        why = {"done": None, "actor": "Example", "basis": "試験"}
+        both = ["作業A ^a1", "作業AB"]
+        for items, text, more in (
+            (both, None, {}),  # the names of the tasks are not a conclusion
+            (["作業AB"], None, {"status": "Completed"}),
+            (["作業AB", "作業AB"], "終えた", {}),
+            (["作業AB", "ない作業"], "終えた", {}),
+            (["作業AB"], "終えた", {"completed": "2026-12-08"}),  # only with a finished status
+        ):
+            with self.subTest(items=items, more=more), self.assertRaises(ValueError):
+                self.call("check_tasks", items=items, text=text, **why, **more)
+        self.assertEqual(self.text(), FRONT + BODY)
+        result = self.call(
+            "check_tasks", items=both, text="AとABを終え、完了にした", status="Completed", **why
+        )
+        self.assertEqual(result["record"], "- DONE (Example): AとABを終え、完了にした。根拠: 試験")
+        self.assertIn("- [x] 作業A ✅ 2026-12-09 ^a1\n", self.text())
+        self.assertIn("- [x] 作業AB ✅ 2026-12-09\n", self.text())
+        self.assertEqual(self.text().count("\n- DONE ("), records + 1)
+        note = Note.read(self.path)
+        self.assertEqual((note.field("status"), note.field("nextStep")), ("Completed", None))
+        self.assertTrue(note.field("completed"))
+
+    def test_the_conclusion_of_a_status_change(self):
+        self.write(FRONT + BODY)
+        why = {"actor": "Example", "basis": "試験"}
+        result = self.call("update", status="OnHold", text="返事を待つため止めた", **why)
+        self.assertEqual(result["record"], "- DONE (Example): 返事を待つため止めた。根拠: 試験")
+        before = self.text()
+        for fields in ({"status": "OnHold"}, {"next_by": "ai", "next_step": "進める"}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):  # nothing to record
+                self.call("update", text="止めた", **fields, **why)
+        self.assertEqual(self.text(), before)
 
     def test_english(self):
         self.call("add_decision", words=EN, **ASK)

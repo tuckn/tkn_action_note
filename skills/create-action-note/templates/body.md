@@ -44,4 +44,4 @@
 
 ## 5. Log
 
-{{決定・実施・確認の記録の行（DECIDED・DONE・CHECKED）を、日付の見出し（### YYYY-MM-DD）の下に足していく。主にAIが書く。行の形はSkill create-action-note の「Log」に従う。}}
+{{決定・実施・確認の記録の行（DECIDED・DONE・CHECKED）を、日付の見出し（### YYYY-MM-DD）の下に足していく。主にAIが書く。実施は作業の区切りごとに1行、決定には理由を一言添える。行の形はSkill create-action-note の「Log」に従う。}}

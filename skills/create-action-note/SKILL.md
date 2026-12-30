@@ -2,7 +2,7 @@
 name: create-action-note
 description: まとまった作業（実装・設計・運用の変更・調査など）に着手するときと、本人が決めたとき・作業の段階が変わったときに使う（指示書に書いてなくても使う）。作業の決定・現状を記録するActionノート（Frontmatter付きのMarkdown。type action）を、探す・読む・新しく作る・Logに行を足す・現在地を直すときに使う。ノートを集めるフォルダ（Obsidianの保管庫など）でも、個別のプロジェクトの作業フォルダでも使う。置き場所は、本人の指示か、開いているフォルダの指示書（AGENTS.mdなど）に従い、なければ利用者共通の指示書（グローバルの指示書）が決める既定の置き場所を使う。Actionの書き方（ノートの形、Logの行、判断待ち、現在地、変えてよい範囲）の正本はこのSkillで、どの置き場所でも従う。置き場所のフォルダだけの事柄と作成コマンドがあれば、それも合わせて従う。まとまった作業に着手して対応するActionを探すとき、本人の決定や作業の段階の変化をActionに記録するとき、「Actionを作って」「Actionに記録して」「判断待ちに入れて」という依頼に使う。日次ログやCHANGELOGへの記録、AIの回答・助言そのものを残すノート、Action本文の大きな整理（置き場所に専用の手順があれば、それを使う）には使わない。
 metadata:
-  requires-cli-tkn-action-note: ">=0.9.0,<0.10.0"
+  requires-cli-tkn-action-note: ">=0.10.0,<0.11.0"
 ---
 
 # Create Action Note
@@ -12,7 +12,7 @@ Actionノートは、1つの作業の決定・現状の正本である。どのA
 Actionの書き方の正本は、このSkillの次の資料にある。どのフォルダのActionでも、Actionを作る・変えるときに、要る所を読む。
 
 - [references/action-format.md](references/action-format.md)：ファイル名、Frontmatter、本文の方針と区分、ContextとGoalのラベル、Gaps & Actions、作業のチェックの終えた日。
-- [references/records.md](references/records.md)：読み方、名前が変わったActionの探し直し、`Log` の行と会話の書き方、判断待ち、現在地、新しく作るときの `generator`・`reviewStatus`、既にあるActionでAIが変えてよい範囲、変えた場所の記録、確認の合図、本人が確かめる差分（Gitで管理する置き場所）。
+- [references/records.md](references/records.md)：読み方、名前が変わったActionの探し直し、`Log` の行の形と、何を1行にするか、会話の書き方、判断待ち、現在地、新しく作るときの `generator`・`reviewStatus`、既にあるActionでAIが変えてよい範囲、変えた場所の記録、確認の合図、本人が確かめる差分（Gitで管理する置き場所）。
 - [references/unattended.md](references/unattended.md)：本人がその場にいない処理（バッチなど）と、差分案のブロック（`> [!ai-proposal]`）。ブロックのあるActionを読むときと、その処理として書くときに読む。
 
 ## いつ使うか（きっかけ）
@@ -20,8 +20,8 @@ Actionの書き方の正本は、このSkillの次の資料にある。どのフ
 AIエージェントの指示書（利用者共通の指示書や、開いているフォルダの指示書）が、Actionをいつ探し、いつ記録するかを決めていれば、それに従う。決めていなければ、次のときに使う。指示書がなくても、このSkillだけで動く。
 
 - まとまった作業（実装・設計・運用の変更・調査など、1回のやり取りで終わらない作業）に着手するとき：対応するActionを探して、現在地を読む（「探して読む」）。見つからなければ、作るかを本人に確かめる。
-- 本人が、選んだ・承認した・却下した・保留したとき：`Log` に `DECIDED (user)` の行を足す。
-- 作業の段階が変わったとき（実施した、確かめた、止めた、終えた）：`Log` に `DONE`・`CHECKED` の行を足し、`status` を合わせる。
+- 本人が、選んだ・承認した・却下した・保留したとき：`Log` に `DECIDED (user)` の行を、理由を一言添えて足す。
+- 作業の区切り（本人に結果を返す、会話を終える、作業を止める・終える）：その区切りの作業を `Log` に `DONE` の1行で書き、作業のチェックと `status` を合わせる。途中の作業ごとには足さない。
 - 記録と実際の状態の違いを見つけたとき：`Log` に行を足し、今の状態に合わせる。
 - 本人が「記録して」「Actionを作って」「判断待ちに入れて」と言ったとき。
 - 作業を区切るとき（会話を終える、本人に判断を求める）：`nextBy`・`nextStep` を今の状態に合わせる。
@@ -78,11 +78,11 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 | 現在地を読む | `tkn-action-note show "<パス>" --json`（`status`、`nextBy`・`nextStep`、判断待ち、未チェックの作業、`Log` の最新の行、差分案のブロックがあるか） |
 | `Log` に行を足す | `tkn-action-note log "<パス>" --note-id <noteId> --kind DONE --actor "<AI名>" --text "<結論>" --basis "<根拠>"`（`--kind` は `DECIDED`・`DONE`・`CHECKED`。`--date` で日付を指定できる） |
 | 現在地を直す | `tkn-action-note set "<パス>" --note-id <noteId> --next-by user --next-step "<求めること>"`（未設定にするときは、値を空文字にする） |
-| `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（変えた場所の記録の行も、同じ書き込みで足される） |
+| `status` を変える | `tkn-action-note set "<パス>" --note-id <noteId> --status Completed --actor "<AI名>" --basis "<根拠>"`（`DONE` の行も、同じ書き込みで足される。`--text "<この区切りの結論>"` で、その行に作業の結論を書く。省くと、変えた項目と値だけの行になる） |
 | 判断待ちに項目を足す | `tkn-action-note decision add "<パス>" --note-id <noteId> --question "<問い>" --recommend "<推奨案>" --reason "<理由>" --details "<リンク>"`（小見出しがなければ作り、`nextBy: user` と `nextStep` も同じ書き込みで合わせる） |
 | 決まった判断待ちを記録する | `tkn-action-note decision resolve "<パス>" --note-id <noteId> --item "<問いの一部>" --text "<結論>" --basis "<根拠>"`（項目を消し、`DECIDED (user)` の行を足す。判断待ちが残らないときは、次の状態を `--next-by`・`--next-step` で渡す。待つものがなければ `--next-by=`） |
 | 自分の提案を取り下げる | `tkn-action-note decision withdraw "<パス>" --note-id <noteId> --item "<問いの一部>" --actor "<AI名>" --text "<取り下げたことと理由>" --basis "<根拠>"`（項目を消し、`DONE` の行を足す。`--next-by` は `resolve` と同じ） |
-| 終えた作業にチェックを付ける | `tkn-action-note task check "<パス>" --note-id <noteId> --item "<作業の一部>" --actor "<AI名>" --basis "<根拠>"`（終えた日と `DONE` の行も足す。終えた日が今日でなければ `--done YYYY-MM-DD`、分からなければ `--done=`。結論は `--text` で変えられる） |
+| 区切りで、終えた作業にチェックを付ける | `tkn-action-note task check "<パス>" --note-id <noteId> --item "<作業の一部>" --item "<別の作業の一部>" --text "<この区切りの結論>" --actor "<AI名>" --basis "<根拠>"`（終えた日も添え、`DONE` の行を1つだけ足す。`status` も変えるなら、`--status Completed` を一緒に渡す。終えた日が今日でなければ `--done YYYY-MM-DD`、分からなければ `--done=`） |
 | ノートの形を検査する | `tkn-action-note validate "<パス>" --json`（`issues` に、行と理由が出る。違いがあっても終了コードは0。古いActionの違いを、検査だけを理由に直さない） |
 | 本人が確かめる差分を出す | `tkn-action-note review-diff "<パス>" --json`（`baseline` は、最後に `accepted` だったcommitとそのときのパス。`null` なら基準がない。references/records.md の「本人が確かめる差分」） |
 | 新しく作る | `tkn-action-note new --meta … --body … --title …`（引数は「新しく作る」のスクリプトと同じ。`--dir` を省くと、設定の置き場所に作り、設定 `folder_pattern` が決めるフォルダ（`2026/`、`2026/12/` など）に置く。ファイル名の形も、設定 `file_name_prefix` に従う。置き場所そのものを、CLIの設定のほかで決めたとき（上の `--dir` の決まり）と、置き場所の指示書が設定と違うフォルダの分け方を決めているときは、作るフォルダそのもの（年や月のフォルダまで）を `--dir` で渡す。`--dir` を渡すと、設定のフォルダの分け方は使われない。置き場所の指示書が、設定と違うファイル名の形を決めているときは、`--file-name-prefix` でも渡す。） |
@@ -101,6 +101,7 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 
 - `Log` の、その日の見出しの下に、`- <種類> (<主体>): <結論>。根拠: <根拠>` の行を足す（形と、根拠に書く会話のIDとリンクは references/records.md の「Log」）。
 - 覚えたパスにファイルがなければ、古いパスに書かずに、`noteId` で探し直す。書き足すときは、ファイルがなければ失敗する書き方（エディタの置き換えなど）を使い、新しいファイルを作らない（references/records.md の「名前が変わったActionを探し直す」）。
+- 足すのは、決定（理由を一言添える）、作業の区切りごとの実施の1行、後の判断や作業に効く発見である。1つの区切りの作業を、何行にも分けない（references/records.md の「何を1行にするか」）。
 - 行を足すだけなら、ほかの所は変えない。`updated` と `reviewStatus` は、references/records.md の「確認の合図」のとおりにする。
 - 作業を区切るとき（会話を終える、本人に判断を求める）は、`nextBy`・`nextStep` を今の状態に合わせる。
 
@@ -112,7 +113,7 @@ Actionに書く文章（`title`・`description`・本文・`Log` の行の結論
 2. 下書きを、この実行だけの一時フォルダ（アプリが指定するscratchのフォルダ、なければOS標準一時領域）に書く。
    - 置き場所が、Frontmatterの項目を足している・外していることがある。CLIがあれば、`where --json` の `frontmatter.fields`（その置き場所の項目の並び）で確かめる。CLIがなければ、置き場所の指示書と、既にあるActionの項目で確かめ、スクリプトの `--extra-field`・`--omit-field` で同じ形にする。
    - `meta.json`：Frontmatterのうち、スクリプトが入れない項目。`generator` は必須。値のある項目だけを書く（`description`・`tags`・`priority`・`status`・`nextBy`・`nextStep`・`started`・`dueDate`・`actions`・`repositories`、置き場所が足した項目）。置き場所が外した項目は書かない。
-   - `body.md`：本文（Frontmatterと `# タイトル` なし）。本文のひな形を写して書き始める。ひな形は、置き場所が決めていればそのファイル（CLIがあれば `where --json` の `body_template`。なければ、置き場所の指示書が示すファイル）、決めていなければ [templates/body.md](templates/body.md)、英語のActionなら [templates/body.en.md](templates/body.en.md)（任意の見出し・ラベル・案内文までそろえたフルセット）である。要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（会話を開くリンクが得られれば添える。references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
+   - `body.md`：本文（Frontmatterと `# タイトル` なし）。本文のひな形を写して書き始める。ひな形は、置き場所が決めていればそのファイル（CLIがあれば `where --json` の `body_template`。なければ、置き場所の指示書が示すファイル）、決めていなければ [templates/body.md](templates/body.md)、英語のActionなら [templates/body.en.md](templates/body.en.md)（任意の見出し・ラベル・案内文までそろえたフルセット）である。要らない見出し・ラベル・案内文（`{{…}}`）は消す。本人の言葉がない `Issue`・`To-Be` は、中身のないラベルとして残す。`Notes` には書かない。`Log` に、その日の見出しと、作った時点で書ける記録の行（本人の決定、調べて分かったこと）を書く。書ける行がなければ、`- DONE (<AI名>): このActionを作った。根拠: <アプリ名> <会話のID>` の行を書く（どの会話で作ったかを残すため。ほかの行があれば、この行は要らない）。根拠の会話には、開くリンクが得られれば添える（references/records.md の「会話の書き方」）。会話のIDを確かめられなければ、根拠には、実際に辿れるもの（依頼の元のノートへのリンク、commitなど）を書く。
 3. スクリプトをdry-runで流し、作るパス・`errors` を確かめる。
 
     ```powershell

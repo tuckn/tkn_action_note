@@ -80,10 +80,9 @@ def parser():
     log.add_argument("--text", required=True, help="結論")
     log.add_argument("--date", help="YYYY-MM-DD（既定は今日）")
     change = add("set", "状態・次の作業を更新。状態の変更は同時に記録", write=True)
-    change.add_argument("--status", choices=create_note.STATUSES)
     change.add_argument("--next-by", choices=(*create_note.NEXT_BY, ""), help="空なら解除")
     change.add_argument("--next-step", help="次の作業。空なら解除")
-    change.add_argument("--completed", help="終了時の日付か日時（未設定なら既定は現在）")
+    change.add_argument("--text", help="状態の変更と一緒に記録する結論（既定は、変えた項目と値）")
     decision = add("decision", "判断待ちの項目を管理").add_subparsers(dest="operation", required=True)
     ask = add("add", "判断待ちに項目を足し、nextBy・nextStep を合わせる", group=decision, write=True)
     ask.add_argument("--question", required=True, help="問い")
@@ -99,10 +98,16 @@ def parser():
                          help="判断待ちが残らないときは必須。待つものがなければ空")
         sub.add_argument("--text", required=True, help="結論")
     task = add("task", "作業の項目を管理").add_subparsers(dest="operation", required=True)
-    tick = add("check", "作業にチェックと終えた日を付け、同時に DONE の行を記録", group=task, write=True)
+    tick = add("check", "作業（複数可）にチェックと終えた日を付け、同時に DONE の行を1つ記録",
+               group=task, write=True)
     tick.add_argument("--done", help="終えた日 YYYY-MM-DD（既定は今日。不明なら空）")
-    tick.add_argument("--text", help="結論（既定は、チェックを付けた作業の名前）")
-    for sub in (resolve, withdraw, tick):
+    tick.add_argument("--text", help="結論（作業が1件だけのときの既定は、その作業の名前）")
+    tick.add_argument("--item", required=True, action="append",
+                      help="作業の文、または1件に決まるその一部（複数可）")
+    for sub in (change, tick):
+        sub.add_argument("--status", choices=create_note.STATUSES, help="状態")
+        sub.add_argument("--completed", help="終了時の日付か日時（未設定なら既定は現在）")
+    for sub in (resolve, withdraw):
         sub.add_argument("--item", required=True, help="項目の文、または1件に決まるその一部")
     validate = add("validate", "ノートの形を検査。書き込みなし。違いがあっても終了コードは0")
     since = add("review-diff", "最後に accepted だったcommitからの差分をGitの履歴から表示。書き込みなし")
@@ -226,7 +231,10 @@ def execute(args, log):
             next_by=args.next_by, next_step=args.next_step,
         )
     if command == "task":
-        return editing.check_task(note, **options, item=args.item, done=args.done, text=args.text)
+        return editing.check_tasks(
+            note, **options, items=args.item, done=args.done, text=args.text,
+            status=args.status, completed=args.completed,
+        )
     if command == "log":
         return editing.update(note, **options, kind=args.kind, text=args.text, date=args.date)
     return editing.update(
@@ -236,6 +244,7 @@ def execute(args, log):
         next_by=args.next_by,
         next_step=args.next_step,
         completed=args.completed,
+        text=args.text,
     )
 
 

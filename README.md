@@ -27,7 +27,7 @@ uv tool install git+https://github.com/tuckn/tkn_action_note
 取得したリポジトリから入れるときは、そのフォルダの直下で `uv tool install .` を実行します。
 
 別の作業フォルダからも、次のコマンドでバージョンと使い方を確認できます。
-`tkn-action-note 0.9.0` と表示されれば、この版を使えます。
+`tkn-action-note 0.10.0` と表示されれば、この版を使えます。
 
 ```shell
 tkn-action-note --version
@@ -352,7 +352,7 @@ tkn-action-note set "<パス>" --status Completed --completed 2026-12-10 --actor
 ```
 
 `--next-by` は `user`・`ai`、`--next-step` は1行です。空を渡すと解除します。この2項目だけなら記録を足しません。値が同じなら `unchanged` で終了します。
-`--status` を変更する場合は、同時に追加する `DONE` のために `--actor` と `--basis` を指定します。変更した項目と前後の値は自動で記録します。
+`--status` を変更する場合は、同時に追加する `DONE` のために `--actor` と `--basis` を指定します。`DONE` の結論は `--text` で書けます。省くと、変更した項目と前後の値を自動で記録します。状態が変わらないときに `--text` を渡すと、書かずに止まります。
 
 - 未終了の状態は `NotStarted`・`Waiting`・`InProgress`・`OnHold` です。開始日は推測しません。
 - `Completed`・`Done`・`Closed` にすると次の作業を解除します。終了した状態で次の作業を指定すると止まります。
@@ -377,9 +377,14 @@ tkn-action-note decision withdraw "<パス>" --item "名前を変えるか" --ac
 
 ```shell
 tkn-action-note task check "<パス>" --item "手順を試す" --actor Example --basis "試験記録 126"
+tkn-action-note task check "<パス>" --item "手順を試す" --item "手順書を直す" --text "手順を試し、手順書を直して、終えた" --status Completed --actor Example --basis "試験記録 126"
 ```
 
-未チェックの作業1件に `✅ YYYY-MM-DD`（終えた日。既定は今日）を付け、`DONE` の行を足します。`--done` で日付を指定でき、分からなければ `--done=` で省けます。行の結論は `--text` で変えられます。判断待ちの項目には使えません。
+未チェックの作業に `✅ YYYY-MM-DD`（終えた日。既定は今日）を付け、`DONE` の行を1つ足します。`--done` で日付を指定でき、分からなければ `--done=` で省けます。判断待ちの項目には使えません。
+
+- `--item` を繰り返すと、複数の作業に、同じ書き込みでチェックを付けます。終えた日は同じになります。1件でも決まらなければ、どれも書かずに止まります。
+- `--status`（と `--completed`）を渡すと、状態も同じ書き込みで変えます。状態だけの記録の行は足しません。`completed` の決まり方は、上の「状態を変える」と同じです（既にある値を優先します）。
+- 行の結論は `--text` で書きます。作業が1件で `--status` もないときだけ省けて、その作業の名前を使います。
 
 ### 形を検査する
 
